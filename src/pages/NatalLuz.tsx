@@ -63,7 +63,8 @@ import { FinanceiroNatalTab } from '../components/natal/FinanceiroNatalTab';
 import {
   MovimentacaoNatal,
   calcularBalanceteNatal,
-  isComandaConfirmada
+  isComandaConfirmada,
+  normalizarProdutoNatal
 } from '../utils/natalFinanceiro';
 import { formatLocalDate } from '../utils/formatters';
 import { TURMAS_OFICIAIS } from '../data/turmasAlunosOficiais';
@@ -2013,12 +2014,10 @@ export const NatalLuz: React.FC = () => {
                   Volume Total de Produção
                 </span>
                 <span className="text-2xl sm:text-3xl font-black text-white mt-0.5 block">
-                  {PRODUTOS_INICIAIS.reduce((acc, prod) => {
-                    const achado = (resumoCozinha?.produtos || []).find(
-                      (p: any) => p.nome.toLowerCase() === prod.nome.toLowerCase()
-                    );
-                    return acc + (achado?.quantidade || 0);
-                  }, 0)}{' '}
+                  {(resumoCozinha?.produtos || []).reduce(
+                    (acc: number, p: any) => acc + (Number(p?.quantidade) || 0),
+                    0
+                  )}{' '}
                   <span className="text-sm font-semibold text-amber-300">porções / itens no total</span>
                 </span>
               </div>
@@ -2028,10 +2027,9 @@ export const NatalLuz: React.FC = () => {
             {/* Cards de Preparo da Cozinha (Sem Valores Financeiros) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {PRODUTOS_INICIAIS.map((prod) => {
-                const achado = (resumoCozinha?.produtos || []).find(
-                  (p: any) => p.nome.toLowerCase() === prod.nome.toLowerCase()
-                );
-                const qtdTotal = achado?.quantidade || 0;
+                const qtdTotal = (resumoCozinha?.produtos || [])
+                  .filter((p: any) => (p.id || normalizarProdutoNatal(p).id) === prod.id)
+                  .reduce((acc: number, p: any) => acc + (Number(p?.quantidade) || 0), 0);
 
                 return (
                   <div
@@ -2063,6 +2061,47 @@ export const NatalLuz: React.FC = () => {
                   </div>
                 );
               })}
+
+              {(resumoCozinha?.produtos || [])
+                .filter((p: any) => {
+                  const idNorm = p.id || normalizarProdutoNatal(p).id;
+                  return (
+                    (Number(p?.quantidade) || 0) > 0 &&
+                    !PRODUTOS_INICIAIS.some((prod) => prod.id === idNorm)
+                  );
+                })
+                .map((extra: any, idx: number) => {
+                  const norm = normalizarProdutoNatal(extra);
+                  return (
+                    <div
+                      key={`${norm.id}-${idx}`}
+                      className="p-4 bg-slate-800/90 border border-slate-700/80 rounded-2xl shadow-md flex items-center justify-between gap-3 hover:border-amber-500/50 transition"
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className="text-3xl p-2 rounded-xl bg-slate-900 border border-slate-700/60">
+                          🍽️
+                        </span>
+                        <div>
+                          <h4 className="font-extrabold text-white text-base">
+                            {norm.nome}
+                          </h4>
+                          <span className="text-[11px] text-slate-400 font-medium">
+                            Item adicional
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="text-right bg-slate-900/80 border border-slate-700/60 px-3.5 py-2 rounded-xl">
+                        <span className="text-2xl font-black text-amber-400 block font-mono">
+                          {Number(extra?.quantidade) || 0}
+                        </span>
+                        <span className="text-[10px] uppercase font-bold text-slate-400">
+                          unidades
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
             </div>
           </div>
         )}

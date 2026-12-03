@@ -48,10 +48,10 @@ const PRODUTOS = [
   { id: 'hotdog', nome: 'Cachorro-quente', valorUnitario: 10.00, icone: '🌭', desc: 'Molho artesanal e batata palha' },
   { id: 'pastel', nome: 'Pastel', valorUnitario: 10.00, icone: '🥟', desc: 'Frito na hora, crocante' },
   { id: 'refri', nome: 'Refrigerante', valorUnitario: 7.00, icone: '🥤', desc: 'Lata 350ml gelada' },
-  { id: 'agua', nome: 'Água mineral', valorUnitario: 5.00, icone: '💧', desc: 'Garrafa 500ml' },
+  { id: 'agua', nome: 'Água', valorUnitario: 5.00, icone: '💧', desc: 'Mineral • Garrafa 500ml' },
   { id: 'pipoca_doce', nome: 'Pipoca doce', valorUnitario: 7.00, icone: '🍿', desc: 'Caramelizada e crocante' },
   { id: 'pipoca_salgada', nome: 'Pipoca salgada', valorUnitario: 5.00, icone: '🍿', desc: 'Tradicional quentinha' },
-  { id: 'bolo', nome: 'Bolo caseiro', valorUnitario: 8.00, icone: '🍰', desc: 'Fatia caprichada' },
+  { id: 'bolo', nome: 'Bolo', valorUnitario: 8.00, icone: '🍰', desc: 'Caseiro • Fatia caprichada' },
 ];
 
 interface Turma {

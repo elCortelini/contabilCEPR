@@ -1,6 +1,7 @@
 import initialData from '../../dados_financeiros_completos.json';
 import { firebaseApi } from './firebaseApi';
 import { MOCK_COMANDAS_NATAL } from '../data/mockComandasNatal';
+import { normalizarProdutoNatal } from '../utils/natalFinanceiro';
 
 const IS_STATIC = typeof window !== 'undefined' && !window.location.host.includes('localhost:3000') && !window.location.host.includes('localhost:5000');
 
@@ -1461,7 +1462,7 @@ export const api = {
     let ticketsEntregues = 0;
     let ticketsPendentes = 0;
 
-    const produtosContagem: Record<string, { nome: string; quantidade: number; valorTotal: number }> = {};
+    const produtosContagem: Record<string, { id: string; nome: string; quantidade: number; valorTotal: number }> = {};
 
     for (const c of comandas) {
       const status = c.status || (c.ticketEntregue ? 'entregue' : 'pago');
@@ -1485,14 +1486,14 @@ export const api = {
       if (status === 'pago' || status === 'entregue' || status === 'pendente_conferencia') {
         const itens = Array.isArray(c.itens) ? c.itens : [];
         for (const item of itens) {
-          const nome = item.nome || 'Item';
+          const prodNorm = normalizarProdutoNatal(item);
           const qtd = parseInt(item.quantidade) || 0;
-          const subtotal = parseFloat(item.subtotal) || 0;
-          if (!produtosContagem[nome]) {
-            produtosContagem[nome] = { nome, quantidade: 0, valorTotal: 0 };
+          const subtotal = parseFloat(item.subtotal || item.total) || 0;
+          if (!produtosContagem[prodNorm.id]) {
+            produtosContagem[prodNorm.id] = { id: prodNorm.id, nome: prodNorm.nome, quantidade: 0, valorTotal: 0 };
           }
-          produtosContagem[nome].quantidade += qtd;
-          produtosContagem[nome].valorTotal += subtotal;
+          produtosContagem[prodNorm.id].quantidade += qtd;
+          produtosContagem[prodNorm.id].valorTotal += subtotal;
         }
       }
     }

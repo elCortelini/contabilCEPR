@@ -1233,7 +1233,48 @@ router.get('/natal/resumo', (req, res) => {
     let pedidosPendentesConferencia = 0;
     let pedidosPagos = 0;
 
-    const produtosContagem: Record<string, { nome: string; quantidade: number; valorTotal: number }> = {};
+    const canonicalPorId: Record<string, string> = {
+      hotdog: 'Cachorro-quente',
+      pastel: 'Pastel',
+      refri: 'Refrigerante',
+      agua: 'Água',
+      pipoca_doce: 'Pipoca doce',
+      pipoca_salgada: 'Pipoca salgada',
+      bolo: 'Bolo',
+    };
+    const aliasPorNome: Record<string, string> = {
+      'cachorro-quente': 'hotdog',
+      'cachorro quente': 'hotdog',
+      hotdog: 'hotdog',
+      pastel: 'pastel',
+      refrigerante: 'refri',
+      refri: 'refri',
+      agua: 'agua',
+      'agua mineral': 'agua',
+      'pipoca doce': 'pipoca_doce',
+      'pipoca salgada': 'pipoca_salgada',
+      bolo: 'bolo',
+      'bolo caseiro': 'bolo',
+    };
+    const normalizarItem = (item: { id?: string; nome?: string }) => {
+      const idLimpo = String(item?.id || '').trim().toLowerCase();
+      if (idLimpo && canonicalPorId[idLimpo]) {
+        return { id: idLimpo, nome: canonicalPorId[idLimpo] };
+      }
+      const nomeLimpo = String(item?.nome || '').trim();
+      const nomeSemAcento = nomeLimpo
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ');
+      const idMapeado = aliasPorNome[nomeSemAcento];
+      if (idMapeado) {
+        return { id: idMapeado, nome: canonicalPorId[idMapeado] };
+      }
+      return { id: idLimpo || nomeSemAcento || 'item', nome: nomeLimpo || 'Item' };
+    };
+
+    const produtosContagem: Record<string, { id: string; nome: string; quantidade: number; valorTotal: number }> = {};
 
     for (const c of comandas) {
       const status = c.status || (c.ticketEntregue ? 'entregue' : 'pago');
@@ -1264,14 +1305,14 @@ router.get('/natal/resumo', (req, res) => {
         try {
           const itens = JSON.parse(c.itensJson || '[]');
           for (const item of itens) {
-            const nome = item.nome || 'Item';
+            const prodNorm = normalizarItem(item);
             const qtd = parseInt(item.quantidade) || 0;
             const subtotal = parseFloat(item.subtotal || item.total) || 0;
-            if (!produtosContagem[nome]) {
-              produtosContagem[nome] = { nome, quantidade: 0, valorTotal: 0 };
+            if (!produtosContagem[prodNorm.id]) {
+              produtosContagem[prodNorm.id] = { id: prodNorm.id, nome: prodNorm.nome, quantidade: 0, valorTotal: 0 };
             }
-            produtosContagem[nome].quantidade += qtd;
-            produtosContagem[nome].valorTotal += subtotal;
+            produtosContagem[prodNorm.id].quantidade += qtd;
+            produtosContagem[prodNorm.id].valorTotal += subtotal;
           }
         } catch (e) {
           // Ignora item com json corrompido

@@ -39,6 +39,55 @@ export const CATEGORIAS_RECEITA_EXTRA_NATAL = [
   'Outros',
 ] as const;
 
+export function normalizarProdutoNatal(item: { id?: string; nome?: string }): { id: string; nome: string } {
+  const canonicalPorId: Record<string, string> = {
+    hotdog: 'Cachorro-quente',
+    pastel: 'Pastel',
+    refri: 'Refrigerante',
+    agua: 'Água',
+    pipoca_doce: 'Pipoca doce',
+    pipoca_salgada: 'Pipoca salgada',
+    bolo: 'Bolo',
+  };
+
+  const idLimpo = String(item?.id || '').trim().toLowerCase();
+  if (idLimpo && canonicalPorId[idLimpo]) {
+    return { id: idLimpo, nome: canonicalPorId[idLimpo] };
+  }
+
+  const nomeLimpo = String(item?.nome || '').trim();
+  const nomeSemAcento = nomeLimpo
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ');
+
+  const aliasPorNome: Record<string, string> = {
+    'cachorro-quente': 'hotdog',
+    'cachorro quente': 'hotdog',
+    hotdog: 'hotdog',
+    pastel: 'pastel',
+    refrigerante: 'refri',
+    refri: 'refri',
+    agua: 'agua',
+    'agua mineral': 'agua',
+    'pipoca doce': 'pipoca_doce',
+    'pipoca salgada': 'pipoca_salgada',
+    bolo: 'bolo',
+    'bolo caseiro': 'bolo',
+  };
+
+  const idMapeado = aliasPorNome[nomeSemAcento];
+  if (idMapeado) {
+    return { id: idMapeado, nome: canonicalPorId[idMapeado] };
+  }
+
+  return {
+    id: idLimpo || nomeSemAcento || 'item',
+    nome: nomeLimpo || 'Item',
+  };
+}
+
 export function arredondarMoeda(valor: number): number {
   return Math.round(((Number(valor) || 0) + Number.EPSILON) * 100) / 100;
 }
@@ -185,18 +234,18 @@ export function calcularBalanceteNatal(
 
     const itens = Array.isArray(c.itens) ? c.itens : [];
     for (const it of itens) {
-      const nome = it.nome || 'Item';
+      const prodNorm = normalizarProdutoNatal(it);
       const qtd = parseInt(it.quantidade, 10) || 0;
       const unit = parseFloat(it.valorUnitario) || 0;
       const sub = arredondarMoeda(parseFloat(it.subtotal || it.total) || qtd * unit);
 
-      if (!produtosMapa[nome]) {
-        produtosMapa[nome] = { nome, quantidade: 0, valorUnitario: unit, valorTotal: 0 };
+      if (!produtosMapa[prodNorm.id]) {
+        produtosMapa[prodNorm.id] = { nome: prodNorm.nome, quantidade: 0, valorUnitario: unit, valorTotal: 0 };
       }
-      produtosMapa[nome].quantidade += qtd;
-      produtosMapa[nome].valorTotal = arredondarMoeda(produtosMapa[nome].valorTotal + sub);
-      if (!produtosMapa[nome].valorUnitario && unit > 0) {
-        produtosMapa[nome].valorUnitario = unit;
+      produtosMapa[prodNorm.id].quantidade += qtd;
+      produtosMapa[prodNorm.id].valorTotal = arredondarMoeda(produtosMapa[prodNorm.id].valorTotal + sub);
+      if (!produtosMapa[prodNorm.id].valorUnitario && unit > 0) {
+        produtosMapa[prodNorm.id].valorUnitario = unit;
       }
     }
   }
