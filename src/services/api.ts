@@ -1211,7 +1211,7 @@ export const api = {
     }
     if (!IS_STATIC) {
       try {
-        const res = await fetch('/api/public/natal/pedidos', {
+        const res = await fetch('/api/natal/comandas', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)

@@ -24,7 +24,9 @@ import {
   X,
   Info,
   ZoomIn,
-  Maximize2
+  Maximize2,
+  Ticket,
+  Calendar
 } from 'lucide-react';
 import { 
   generatePixPayload, 
@@ -38,6 +40,8 @@ import {
 } from '../utils/pix';
 import { api } from '../services/api';
 import { TURMAS_OFICIAIS, ALUNOS_POR_TURMA } from '../data/turmasAlunosOficiais';
+
+export const VENDAS_ONLINE_ENCERRADAS = true;
 
 // Cardápio oficial do Natal Luz CEPR
 const PRODUTOS = [
@@ -65,7 +69,7 @@ interface Aluno {
   contato?: string;
 }
 
-export const PedidoNatalPublico: React.FC = () => {
+const PedidoNatalWizard: React.FC = () => {
   // Passos: 1 = Dados do Aluno | 2 = Cardápio | 3 = Pix & Comprovante | 4 = Sucesso/Acompanhamento
   const [passo, setPasso] = useState<1 | 2 | 3 | 4>(1);
 
@@ -244,6 +248,7 @@ export const PedidoNatalPublico: React.FC = () => {
 
   // Criar Pedido e Gerar Pix
   const handleGerarPix = async () => {
+    if (VENDAS_ONLINE_ENCERRADAS) return;
     if (!podeAvancarPasso2 || loadingPedido) return;
 
     setLoadingPedido(true);
@@ -1123,3 +1128,78 @@ export const PedidoNatalPublico: React.FC = () => {
     </div>
   );
 };
+
+const VendasOnlineEncerradas: React.FC = () => {
+  const whatsappDuvidasUrl = `https://api.whatsapp.com/send?phone=${WHATSAPP_APP_RAW}&text=${encodeURIComponent(
+    'Olá! Gostaria de tirar uma dúvida sobre uma comanda já comprada para o Natal Luz 2026.'
+  )}`;
+
+  return (
+    <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col font-sans">
+      <header className="bg-gradient-to-r from-red-700 via-rose-700 to-emerald-800 text-white shadow-xl px-4 py-5 text-center relative overflow-hidden border-b-2 border-amber-400">
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,_var(--tw-gradient-stops))] from-amber-400/20 via-transparent to-transparent pointer-events-none"></div>
+        <div className="max-w-xl mx-auto relative z-10">
+          <div className="inline-flex items-center justify-center gap-2 px-3 py-1 bg-amber-400/20 border border-amber-300/40 rounded-full text-amber-200 text-xs font-semibold uppercase tracking-wider mb-2">
+            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+            CE Pedro Rizzi • Natal Luz 2026
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white drop-shadow">
+            Vendas Online Encerradas
+          </h1>
+          <p className="text-rose-100 text-xs sm:text-sm mt-1 max-w-md mx-auto">
+            Agradecemos a todas as famílias que garantiram suas comandas antecipadamente!
+          </p>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-xl w-full mx-auto p-4 sm:p-6 flex items-center justify-center">
+        <div className="w-full bg-slate-800/95 border border-slate-700 rounded-3xl p-6 sm:p-8 shadow-2xl text-center space-y-5">
+          <div className="w-16 h-16 rounded-full bg-amber-400/15 border-2 border-amber-400 text-amber-300 flex items-center justify-center mx-auto shadow-lg shadow-amber-500/10">
+            <Ticket className="w-8 h-8" />
+          </div>
+
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/20 border border-rose-400/40 text-rose-200 text-xs font-bold uppercase tracking-wider">
+            <Calendar className="w-3.5 h-3.5" />
+            Vendas Antecipadas Encerradas
+          </div>
+
+          <h2 className="text-xl sm:text-2xl font-black text-white leading-snug">
+            Tickets disponíveis apenas no dia da festa
+          </h2>
+
+          <p className="text-slate-200 text-sm sm:text-base leading-relaxed">
+            As vendas online do <strong className="text-amber-300">Natal Luz</strong> foram encerradas.
+            Agora, os tickets estarão disponíveis para venda <strong className="text-white">apenas no dia da festa</strong>, presencialmente no evento.
+          </p>
+
+          <div className="bg-emerald-950/40 border border-emerald-500/40 rounded-2xl p-4 text-left text-xs sm:text-sm text-emerald-100 flex items-start gap-3">
+            <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold text-emerald-300 mb-1">Já realizou sua compra antecipada?</p>
+              <p className="text-slate-200 leading-relaxed">
+                Fique tranquilo! Os tickets já adquiridos serão entregues normalmente no dia da festa, apresentando o nome do aluno e a turma.
+              </p>
+            </div>
+          </div>
+
+          <a
+            href={whatsappDuvidasUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full min-h-[48px] py-3.5 px-5 rounded-2xl bg-slate-900 hover:bg-slate-700/80 border border-slate-600 text-slate-100 font-bold text-sm flex items-center justify-center gap-2 transition-colors"
+          >
+            <MessageCircle className="w-5 h-5 text-emerald-400" />
+            <span>Dúvidas sobre pedido já realizado? Falar no WhatsApp ({WHATSAPP_APP})</span>
+          </a>
+        </div>
+      </main>
+
+      <footer className="text-center text-[11px] text-slate-500 py-4 border-t border-slate-800">
+        Centro Educacional Pedro Rizzi • Associação de Pais e Professores (APP) • Itajaí/SC
+      </footer>
+    </div>
+  );
+};
+
+export const PedidoNatalPublico: React.FC = () =>
+  VENDAS_ONLINE_ENCERRADAS ? <VendasOnlineEncerradas /> : <PedidoNatalWizard />;

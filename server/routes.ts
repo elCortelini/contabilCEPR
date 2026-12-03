@@ -781,6 +781,8 @@ router.get('/relatorios/export-csv', (req, res) => {
 // MÓDULO NATAL LUZ - ROTAS PÚBLICAS (PAIS)
 // ==========================================
 
+const VENDAS_ONLINE_NATAL_ENCERRADAS = true;
+
 // Listar turmas para o formulário público dos pais
 router.get('/public/turmas', (req, res) => {
   try {
@@ -810,6 +812,13 @@ router.get('/public/turmas/:turma/alunos', (req, res) => {
 
 // Criar pedido vindo do formulário público dos pais
 router.post('/public/natal/pedidos', (req, res) => {
+  if (VENDAS_ONLINE_NATAL_ENCERRADAS) {
+    return res.status(403).json({
+      error: 'As vendas online do Natal Luz foram encerradas. Agora os tickets estarão disponíveis para venda apenas no dia da festa.',
+      vendasEncerradas: true
+    });
+  }
+
   try {
     const {
       estudante,

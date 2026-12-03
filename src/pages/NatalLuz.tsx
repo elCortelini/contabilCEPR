@@ -40,8 +40,10 @@ import {
   RotateCw,
   Maximize2,
   Pencil,
-  X
+  X,
+  Lock
 } from 'lucide-react';
+import { VENDAS_ONLINE_ENCERRADAS } from './PedidoNatalPublico';
 import { api } from '../services/api';
 import { 
   generatePixPayload, 
@@ -155,19 +157,30 @@ export const NatalLuz: React.FC = () => {
     const baseUrl = window.location.origin + rawPath;
     const linkPublico = `${baseUrl}/natalLuz`;
 
-    const texto = `🎄 *CENTRO EDUCACIONAL PEDRO RIZZI* 🎄\n` +
-      `✨ *NATAL LUZ 2026 - COMPRA ANTECIPADA DE COMANDAS* ✨\n` +
-      `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
-      `Senhores pais e responsáveis,\n\n` +
-      `Já está disponível o link para a compra antecipada das comandas de lanches, pasteis, doces e bebidas para o nosso evento de Natal!\n\n` +
-      `👉 *FAÇA SEU PEDIDO AQUI:* ${linkPublico}\n\n` +
-      `📌 *Como funciona:*\n` +
-      `1️⃣ Selecione a turma e o nome do seu filho;\n` +
-      `2️⃣ Escolha os itens do cardápio;\n` +
-      `3️⃣ Pague pelo Pix oficial da escola com o código do seu pedido;\n` +
-      `4️⃣ Anexe o comprovante direto na tela (ou envie no WhatsApp da APP ${WHATSAPP_APP}).\n\n` +
-      `🎟️ *Importante:* Os tickets comprados serão entregues no dia da festa, apresentando o nome do aluno e turma do mesmo.\n\n` +
-      `Contamos com o apoio de todos! ❤️✨`;
+    const texto = VENDAS_ONLINE_ENCERRADAS
+      ? `🎄 *CENTRO EDUCACIONAL PEDRO RIZZI* 🎄\n` +
+        `✨ *NATAL LUZ 2026 - AVISO SOBRE OS TICKETS* ✨\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
+        `Senhores pais e responsáveis,\n\n` +
+        `Informamos que as *vendas online antecipadas foram encerradas*.\n\n` +
+        `🎟️ *Agora, os tickets estarão disponíveis para venda apenas no dia da festa*, presencialmente no evento.\n\n` +
+        `✅ *Para quem já comprou online:* os tickets serão entregues normalmente no dia da festa, apresentando o nome do aluno e a turma.\n\n` +
+        `📌 *Link de aviso:* ${linkPublico}\n` +
+        `💬 Dúvidas sobre pedidos já realizados: WhatsApp da APP ${WHATSAPP_APP}.\n\n` +
+        `Esperamos vocês para uma linda festa! ❤️✨`
+      : `🎄 *CENTRO EDUCACIONAL PEDRO RIZZI* 🎄\n` +
+        `✨ *NATAL LUZ 2026 - COMPRA ANTECIPADA DE COMANDAS* ✨\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
+        `Senhores pais e responsáveis,\n\n` +
+        `Já está disponível o link para a compra antecipada das comandas de lanches, pasteis, doces e bebidas para o nosso evento de Natal!\n\n` +
+        `👉 *FAÇA SEU PEDIDO AQUI:* ${linkPublico}\n\n` +
+        `📌 *Como funciona:*\n` +
+        `1️⃣ Selecione a turma e o nome do seu filho;\n` +
+        `2️⃣ Escolha os itens do cardápio;\n` +
+        `3️⃣ Pague pelo Pix oficial da escola com o código do seu pedido;\n` +
+        `4️⃣ Anexe o comprovante direto na tela (ou envie no WhatsApp da APP ${WHATSAPP_APP}).\n\n` +
+        `🎟️ *Importante:* Os tickets comprados serão entregues no dia da festa, apresentando o nome do aluno e turma do mesmo.\n\n` +
+        `Contamos com o apoio de todos! ❤️✨`;
 
     navigator.clipboard.writeText(texto);
     setCopiadoTextoPais(true);
@@ -955,14 +968,31 @@ export const NatalLuz: React.FC = () => {
                 CE PEDRO RIZZI
               </div>
 
+              {VENDAS_ONLINE_ENCERRADAS && (
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/20 text-rose-200 border border-rose-400/50 text-xs font-bold uppercase tracking-wide">
+                  <Lock className="w-3 h-3 text-rose-300" />
+                  <span>Vendas Online Encerradas</span>
+                </div>
+              )}
+
               {/* Botão para copiar texto pronto com link de WhatsApp para enviar nos grupos de pais */}
               <button
                 onClick={handleCopiarTextoPais}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs transition cursor-pointer shadow-lg active:scale-95"
-                title="Copiar texto pronto com link para enviar nos grupos de pais do WhatsApp"
+                title={
+                  VENDAS_ONLINE_ENCERRADAS
+                    ? 'Copiar aviso de encerramento das vendas online para enviar nos grupos de pais do WhatsApp'
+                    : 'Copiar texto pronto com link para enviar nos grupos de pais do WhatsApp'
+                }
               >
                 {copiadoTextoPais ? <Check className="w-3.5 h-3.5 text-emerald-900" /> : <MessageCircle className="w-3.5 h-3.5" />}
-                <span>{copiadoTextoPais ? 'Mensagem Copiada!' : '📱 Link p/ Grupo de Pais WhatsApp'}</span>
+                <span>
+                  {copiadoTextoPais
+                    ? 'Mensagem Copiada!'
+                    : VENDAS_ONLINE_ENCERRADAS
+                    ? '📢 Aviso Encerramento (WhatsApp)'
+                    : '📱 Link p/ Grupo de Pais WhatsApp'}
+                </span>
               </button>
 
               {/* Link para testar a página pública dos pais */}

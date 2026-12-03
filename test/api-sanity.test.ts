@@ -72,6 +72,23 @@ try {
   const carteirasRes = await fetch(`http://127.0.0.1:${port}/api/carteiras`);
   assert.strictEqual(carteirasRes.status, 200, 'GET /api/carteiras deve responder 200');
 
+  // Garantir que criação pública de pedidos do Natal Luz esteja bloqueada (vendas online encerradas)
+  const publicNatalRes = await fetch(`http://127.0.0.1:${port}/api/public/natal/pedidos`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      estudante: 'Aluno Teste Publico',
+      turma: '101',
+      responsavel: 'Responsavel Teste',
+      telefone: '(47) 99999-0000',
+      itens: [{ id: 'hotdog', nome: 'Cachorro-quente', quantidade: 1, valorUnitario: 10, subtotal: 10 }],
+      total: 10
+    })
+  });
+  assert.strictEqual(publicNatalRes.status, 403, 'POST /api/public/natal/pedidos deve responder 403 com vendas encerradas');
+  const publicNatalData = await publicNatalRes.json();
+  assert.strictEqual(publicNatalData.vendasEncerradas, true, 'Resposta pública deve sinalizar vendasEncerradas: true');
+
   // Teste isolado e auto-limpante para edição de comanda do módulo Natal Luz
   let tempComandaId: number | string | null = null;
   try {
