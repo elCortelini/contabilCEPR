@@ -1074,6 +1074,8 @@ export const api = {
     let alunos: any[] = [];
     let mensalidades: any[] = [];
     let ajustesSaldo: any[] = [];
+    let comandas_natal: any[] = [];
+    let movimentacoes_natal: any[] = [];
 
     if (firebaseApi.isConfigured()) {
       users = (await firebaseApi.getCollection('users')) as any[];
@@ -1087,6 +1089,8 @@ export const api = {
       alunos = (await firebaseApi.getCollection('alunos')) as any[];
       mensalidades = (await firebaseApi.getCollection('mensalidades')) as any[];
       ajustesSaldo = (await firebaseApi.getCollection('ajustesSaldo')) as any[];
+      comandas_natal = (await firebaseApi.getCollection('comandas_natal')) as any[];
+      movimentacoes_natal = (await firebaseApi.getCollection('movimentacoes_natal')) as any[];
     } else {
       users = getStorage('users', []);
       carteiras = getStorage('carteiras', []);
@@ -1099,6 +1103,8 @@ export const api = {
       alunos = getStorage('alunos', []);
       mensalidades = getStorage('mensalidades', []);
       ajustesSaldo = getStorage('ajustesSaldo', []);
+      comandas_natal = getStorage('comandas_natal', []);
+      movimentacoes_natal = getStorage('movimentacoes_natal', []);
     }
 
     const backupData = {
@@ -1116,6 +1122,8 @@ export const api = {
         alunos,
         mensalidades,
         ajustesSaldo,
+        comandas_natal,
+        movimentacoes_natal,
       }
     };
     const jsonStr = JSON.stringify(backupData, null, 2);
@@ -1145,6 +1153,8 @@ export const api = {
         if (t.alunos) for (const item of t.alunos) await firebaseApi.setDocument('alunos', item.id, item);
         if (t.mensalidades) for (const item of t.mensalidades) await firebaseApi.setDocument('mensalidades', item.id, item);
         if (t.ajustesSaldo) for (const item of t.ajustesSaldo) await firebaseApi.setDocument('ajustesSaldo', item.id, item);
+        if (t.comandas_natal) for (const item of t.comandas_natal) await firebaseApi.setDocument('comandas_natal', item.id, item);
+        if (t.movimentacoes_natal) for (const item of t.movimentacoes_natal) await firebaseApi.setDocument('movimentacoes_natal', item.id, item);
         return true;
       }
 
@@ -1159,6 +1169,8 @@ export const api = {
       if (data.tabelas.alunos) setStorage('alunos', data.tabelas.alunos);
       if (data.tabelas.mensalidades) setStorage('mensalidades', data.tabelas.mensalidades);
       if (data.tabelas.ajustesSaldo) setStorage('ajustesSaldo', data.tabelas.ajustesSaldo);
+      if (data.tabelas.comandas_natal) setStorage('comandas_natal', data.tabelas.comandas_natal);
+      if (data.tabelas.movimentacoes_natal) setStorage('movimentacoes_natal', data.tabelas.movimentacoes_natal);
 
       return true;
     } catch (e: any) {
@@ -1452,30 +1464,36 @@ export const api = {
     const produtosContagem: Record<string, { nome: string; quantidade: number; valorTotal: number }> = {};
 
     for (const c of comandas) {
+      const status = c.status || (c.ticketEntregue ? 'entregue' : 'pago');
       const val = parseFloat(c.total) || 0;
-      faturamentoTotal += val;
-      if (c.formaPagamento === 'dinheiro') {
-        totalDinheiro += val;
-      } else {
-        totalPix += val;
+
+      if (status === 'pago' || status === 'entregue') {
+        faturamentoTotal += val;
+        if (c.formaPagamento === 'dinheiro') {
+          totalDinheiro += val;
+        } else {
+          totalPix += val;
+        }
       }
 
-      if (c.ticketEntregue) {
+      if (c.ticketEntregue || status === 'entregue') {
         ticketsEntregues++;
       } else {
         ticketsPendentes++;
       }
 
-      const itens = Array.isArray(c.itens) ? c.itens : [];
-      for (const item of itens) {
-        const nome = item.nome || 'Item';
-        const qtd = parseInt(item.quantidade) || 0;
-        const subtotal = parseFloat(item.subtotal) || 0;
-        if (!produtosContagem[nome]) {
-          produtosContagem[nome] = { nome, quantidade: 0, valorTotal: 0 };
+      if (status === 'pago' || status === 'entregue' || status === 'pendente_conferencia') {
+        const itens = Array.isArray(c.itens) ? c.itens : [];
+        for (const item of itens) {
+          const nome = item.nome || 'Item';
+          const qtd = parseInt(item.quantidade) || 0;
+          const subtotal = parseFloat(item.subtotal) || 0;
+          if (!produtosContagem[nome]) {
+            produtosContagem[nome] = { nome, quantidade: 0, valorTotal: 0 };
+          }
+          produtosContagem[nome].quantidade += qtd;
+          produtosContagem[nome].valorTotal += subtotal;
         }
-        produtosContagem[nome].quantidade += qtd;
-        produtosContagem[nome].valorTotal += subtotal;
       }
     }
 
@@ -1488,5 +1506,222 @@ export const api = {
       ticketsPendentes,
       produtos: Object.values(produtosContagem)
     };
+  },
+
+  // ==========================================
+  // MÓDULO NATAL LUZ - MOVIMENTAÇÕES FINANCEIRAS ISOLADAS
+  // ==========================================
+
+  async getNatalMovimentacoes() {
+    const ordenar = (lista: any[]) =>
+      [...lista]
+        .map((m) => ({
+          ...m,
+          valor: Number(m.valor) || 0,
+          formaPagamento:
+            m.tipo === 'devolucao'
+              ? 'dinheiro'
+              : (m.formaPagamento || 'pix').toLowerCase() === 'dinheiro'
+              ? 'dinheiro'
+              : 'pix',
+          status: m.tipo === 'despesa' && m.status === 'pendente' ? 'pendente' : 'pago',
+          isReembolso: m.tipo === 'despesa' ? Boolean(m.isReembolso) : false
+        }))
+        .sort((a, b) => {
+          const cmpData = String(b.data || '').localeCompare(String(a.data || ''));
+          if (cmpData !== 0) return cmpData;
+          return (Number(b.id) || 0) - (Number(a.id) || 0);
+        });
+
+    if (firebaseApi.isConfigured()) {
+      const docs = await firebaseApi.getCollection('movimentacoes_natal');
+      return ordenar(docs as any[]);
+    }
+    if (!IS_STATIC) {
+      try {
+        const res = await fetch('/api/natal/movimentacoes');
+        if (res.ok) return ordenar(await res.json());
+      } catch (e) {
+        console.warn('Fallback para armazenamento local em movimentacoes natal:', e);
+      }
+    }
+    return ordenar(getStorage('movimentacoes_natal', []));
+  },
+
+  async createNatalMovimentacao(dados: any) {
+    const id = dados.id || Date.now();
+    const tipo = dados.tipo || 'despesa';
+    // REGRA INVIOLÁVEL: Devolução de ticket sai SEMPRE em dinheiro
+    const formaPagamento =
+      tipo === 'devolucao'
+        ? 'dinheiro'
+        : String(dados.formaPagamento || 'pix').toLowerCase() === 'dinheiro'
+        ? 'dinheiro'
+        : 'pix';
+    const status = tipo === 'despesa' && dados.status === 'pendente' ? 'pendente' : 'pago';
+    const agora = new Date().toISOString();
+
+    const payload = {
+      ...dados,
+      id,
+      tipo,
+      valor: Math.round(((Number(dados.valor) || 0) + Number.EPSILON) * 100) / 100,
+      formaPagamento,
+      status,
+      isReembolso: tipo === 'despesa' ? Boolean(dados.isReembolso) : false,
+      beneficiarioReembolso:
+        tipo === 'despesa' && dados.isReembolso ? (dados.beneficiarioReembolso || '').trim() || null : null,
+      criadaEm: dados.criadaEm || agora,
+      atualizadaEm: agora
+    };
+
+    if (firebaseApi.isConfigured()) {
+      await firebaseApi.setDocument('movimentacoes_natal', id, payload);
+      return { success: true, id, movimentacao: payload };
+    }
+    if (!IS_STATIC) {
+      try {
+        const res = await fetch('/api/natal/movimentacoes', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (res.ok) return await res.json();
+        const errBody = await res.json().catch(() => ({}));
+        if (res.status >= 400 && res.status < 500) {
+          throw new Error(errBody.error || 'Dados inválidos na movimentação.');
+        }
+      } catch (e: any) {
+        if (/inválid|obrigatóri|maior que zero|Dados inválidos/i.test(e?.message || '')) {
+          throw e;
+        }
+        console.warn('Fallback local para criação de movimentação natal:', e);
+      }
+    }
+    const current = getStorage('movimentacoes_natal', []);
+    current.unshift(payload);
+    setStorage('movimentacoes_natal', current);
+    return { success: true, id, movimentacao: payload };
+  },
+
+  async updateNatalMovimentacao(id: number | string, dados: any) {
+    const tipo = dados.tipo || 'despesa';
+    const formaPagamento =
+      tipo === 'devolucao'
+        ? 'dinheiro'
+        : String(dados.formaPagamento || 'pix').toLowerCase() === 'dinheiro'
+        ? 'dinheiro'
+        : 'pix';
+    const status = tipo === 'despesa' && dados.status === 'pendente' ? 'pendente' : 'pago';
+
+    const updatePayload: Record<string, any> = {
+      ...dados,
+      tipo,
+      valor: Math.round(((Number(dados.valor) || 0) + Number.EPSILON) * 100) / 100,
+      formaPagamento,
+      status,
+      isReembolso: tipo === 'despesa' ? Boolean(dados.isReembolso) : false,
+      beneficiarioReembolso:
+        tipo === 'despesa' && dados.isReembolso ? (dados.beneficiarioReembolso || '').trim() || null : null,
+      atualizadaEm: new Date().toISOString()
+    };
+
+    if (firebaseApi.isConfigured()) {
+      await firebaseApi.updateDocument('movimentacoes_natal', id, updatePayload);
+      return { success: true, id, movimentacao: { id, ...updatePayload } };
+    }
+    if (!IS_STATIC) {
+      try {
+        const res = await fetch(`/api/natal/movimentacoes/${id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(updatePayload)
+        });
+        if (res.ok) return await res.json();
+      } catch (e) {
+        console.warn('Fallback local para atualização de movimentação natal:', e);
+      }
+    }
+    const current = getStorage('movimentacoes_natal', []);
+    let updatedItem: any = null;
+    const updated = current.map((m: any) => {
+      if (String(m.id) === String(id)) {
+        updatedItem = { ...m, ...updatePayload };
+        return updatedItem;
+      }
+      return m;
+    });
+    setStorage('movimentacoes_natal', updated);
+    return { success: true, id, movimentacao: updatedItem };
+  },
+
+  async updateNatalMovimentacaoStatus(
+    id: number | string,
+    status: 'pago' | 'pendente',
+    formaPagamento?: 'pix' | 'dinheiro'
+  ) {
+    const updatePayload: Record<string, any> = {
+      status,
+      atualizadaEm: new Date().toISOString()
+    };
+    if (formaPagamento) {
+      updatePayload.formaPagamento = formaPagamento;
+    }
+
+    if (firebaseApi.isConfigured()) {
+      const existing: any = await firebaseApi.getDocument('movimentacoes_natal', id);
+      if (existing?.tipo === 'devolucao') {
+        updatePayload.formaPagamento = 'dinheiro';
+        updatePayload.status = 'pago';
+      }
+      await firebaseApi.updateDocument('movimentacoes_natal', id, updatePayload);
+      return { success: true, id, status: updatePayload.status };
+    }
+    if (!IS_STATIC) {
+      try {
+        const res = await fetch(`/api/natal/movimentacoes/${id}/status`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status, formaPagamento })
+        });
+        if (res.ok) return await res.json();
+      } catch (e) {
+        console.warn('Fallback local para status de movimentação natal:', e);
+      }
+    }
+    const current = getStorage('movimentacoes_natal', []);
+    const updated = current.map((m: any) => {
+      if (String(m.id) === String(id)) {
+        const isDev = m.tipo === 'devolucao';
+        return {
+          ...m,
+          ...updatePayload,
+          status: isDev ? 'pago' : status,
+          formaPagamento: isDev ? 'dinheiro' : formaPagamento || m.formaPagamento
+        };
+      }
+      return m;
+    });
+    setStorage('movimentacoes_natal', updated);
+    return { success: true, id, status };
+  },
+
+  async deleteNatalMovimentacao(id: number | string) {
+    if (firebaseApi.isConfigured()) {
+      await firebaseApi.deleteDocument('movimentacoes_natal', id);
+      return { success: true };
+    }
+    if (!IS_STATIC) {
+      try {
+        const res = await fetch(`/api/natal/movimentacoes/${id}`, { method: 'DELETE' });
+        if (res.ok) return await res.json();
+      } catch (e) {
+        console.warn('Fallback local para exclusão de movimentação natal:', e);
+      }
+    }
+    const current = getStorage('movimentacoes_natal', []);
+    const filtered = current.filter((m: any) => String(m.id) !== String(id));
+    setStorage('movimentacoes_natal', filtered);
+    return { success: true };
   }
 };

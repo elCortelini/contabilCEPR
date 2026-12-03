@@ -171,6 +171,27 @@ export function initDb() {
       criadaEm TEXT,
       atualizadaEm TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS movimentacoes_natal (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tipo TEXT NOT NULL DEFAULT 'despesa',
+      descricao TEXT NOT NULL,
+      categoria TEXT NOT NULL DEFAULT 'Outros',
+      fornecedor TEXT,
+      valor REAL NOT NULL,
+      data TEXT NOT NULL,
+      formaPagamento TEXT NOT NULL DEFAULT 'pix',
+      status TEXT NOT NULL DEFAULT 'pago',
+      isReembolso INTEGER DEFAULT 0,
+      beneficiarioReembolso TEXT,
+      comandaId INTEGER,
+      comandaCodigo TEXT,
+      formaOriginalComanda TEXT,
+      observacoes TEXT,
+      comprovante TEXT,
+      criadaEm TEXT,
+      atualizadaEm TEXT
+    );
   `);
 
   // Safely add turno column if missing in existing database

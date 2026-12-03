@@ -1296,4 +1296,232 @@ router.get('/natal/resumo', (req, res) => {
   }
 });
 
+// ==========================================
+// MÓDULO NATAL LUZ - MOVIMENTAÇÕES FINANCEIRAS (DESPESAS, RECEITAS EXTRAS, DEVOLUÇÕES)
+// ==========================================
+
+function normalizarMovimentacaoNatalRow(row: any) {
+  if (!row) return null;
+  const tipo = row.tipo || 'despesa';
+  return {
+    ...row,
+    tipo,
+    valor: Number(row.valor) || 0,
+    formaPagamento: tipo === 'devolucao' ? 'dinheiro' : (row.formaPagamento || 'pix').toLowerCase() === 'dinheiro' ? 'dinheiro' : 'pix',
+    status: tipo === 'despesa' && row.status === 'pendente' ? 'pendente' : 'pago',
+    isReembolso: tipo === 'despesa' ? Boolean(row.isReembolso) : false
+  };
+}
+
+function sanitizarPayloadMovimentacaoNatal(body: any) {
+  const tipo = body?.tipo;
+  if (!['despesa', 'receita_extra', 'devolucao'].includes(tipo)) {
+    throw new Error('Tipo de movimentação inválido. Use despesa, receita_extra ou devolucao.');
+  }
+  const descricao = String(body?.descricao || '').trim();
+  if (!descricao) {
+    throw new Error('Descrição é obrigatória.');
+  }
+  const valor = Number(body?.valor);
+  if (!Number.isFinite(valor) || valor <= 0) {
+    throw new Error('O valor deve ser maior que zero.');
+  }
+
+  const data = String(body?.data || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const categoria = String(body?.categoria || (tipo === 'devolucao' ? 'Devolução de Ticket' : 'Outros')).trim() || 'Outros';
+  // REGRA INVIOLÁVEL: Devolução de ticket é sempre paga em dinheiro (caixa físico), mesmo se a comanda foi PIX
+  const formaPagamento = tipo === 'devolucao'
+    ? 'dinheiro'
+    : String(body?.formaPagamento || 'pix').toLowerCase() === 'dinheiro'
+    ? 'dinheiro'
+    : 'pix';
+  const status = tipo === 'despesa' && body?.status === 'pendente' ? 'pendente' : 'pago';
+  const isReembolso = tipo === 'despesa' && Boolean(body?.isReembolso) ? 1 : 0;
+  const beneficiarioReembolso = isReembolso ? String(body?.beneficiarioReembolso || '').trim() || null : null;
+
+  return {
+    tipo,
+    descricao,
+    categoria,
+    fornecedor: body?.fornecedor ? String(body.fornecedor).trim() : null,
+    valor: Math.round((valor + Number.EPSILON) * 100) / 100,
+    data,
+    formaPagamento,
+    status,
+    isReembolso,
+    beneficiarioReembolso,
+    comandaId: body?.comandaId !== undefined && body?.comandaId !== null && String(body.comandaId).trim() !== '' ? Number(body.comandaId) : null,
+    comandaCodigo: body?.comandaCodigo ? String(body.comandaCodigo).trim() : null,
+    formaOriginalComanda: body?.formaOriginalComanda ? String(body.formaOriginalComanda).trim().toLowerCase() : null,
+    observacoes: body?.observacoes ? String(body.observacoes).trim() : null,
+    comprovante: body?.comprovante || null
+  };
+}
+
+router.get('/natal/movimentacoes', (req, res) => {
+  try {
+    const rows = db.prepare('SELECT * FROM movimentacoes_natal ORDER BY data DESC, id DESC').all() as any[];
+    res.json(rows.map(normalizarMovimentacaoNatalRow));
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+router.post('/natal/movimentacoes', (req, res) => {
+  try {
+    const dados = sanitizarPayloadMovimentacaoNatal(req.body);
+    const agora = new Date().toISOString();
+
+    const stmt = db.prepare(`
+      INSERT INTO movimentacoes_natal (
+        tipo, descricao, categoria, fornecedor, valor, data, formaPagamento, status,
+        isReembolso, beneficiarioReembolso, comandaId, comandaCodigo, formaOriginalComanda,
+        observacoes, comprovante, criadaEm, atualizadaEm
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    const info = stmt.run(
+      dados.tipo,
+      dados.descricao,
+      dados.categoria,
+      dados.fornecedor,
+      dados.valor,
+      dados.data,
+      dados.formaPagamento,
+      dados.status,
+      dados.isReembolso,
+      dados.beneficiarioReembolso,
+      dados.comandaId,
+      dados.comandaCodigo,
+      dados.formaOriginalComanda,
+      dados.observacoes,
+      dados.comprovante,
+      req.body?.criadaEm || agora,
+      agora
+    );
+
+    const id = Number(info.lastInsertRowid);
+    const created = db.prepare('SELECT * FROM movimentacoes_natal WHERE id = ?').get(id);
+    res.status(201).json({
+      success: true,
+      id,
+      movimentacao: normalizarMovimentacaoNatalRow(created)
+    });
+  } catch (error: any) {
+    const isValidation = /inválid|obrigatóri|maior que zero/i.test(error?.message || '');
+    res.status(isValidation ? 400 : 500).json({ error: error.message });
+  }
+});
+
+router.put('/natal/movimentacoes/:id', (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const existente = db.prepare('SELECT * FROM movimentacoes_natal WHERE id = ?').get(id) as any;
+    if (!existente) {
+      return res.status(404).json({ error: 'Movimentação não encontrada.' });
+    }
+
+    const dados = sanitizarPayloadMovimentacaoNatal({
+      ...existente,
+      ...req.body,
+      tipo: req.body?.tipo || existente.tipo
+    });
+    const agora = new Date().toISOString();
+
+    db.prepare(`
+      UPDATE movimentacoes_natal SET
+        tipo = ?,
+        descricao = ?,
+        categoria = ?,
+        fornecedor = ?,
+        valor = ?,
+        data = ?,
+        formaPagamento = ?,
+        status = ?,
+        isReembolso = ?,
+        beneficiarioReembolso = ?,
+        comandaId = ?,
+        comandaCodigo = ?,
+        formaOriginalComanda = ?,
+        observacoes = ?,
+        comprovante = ?,
+        atualizadaEm = ?
+      WHERE id = ?
+    `).run(
+      dados.tipo,
+      dados.descricao,
+      dados.categoria,
+      dados.fornecedor,
+      dados.valor,
+      dados.data,
+      dados.formaPagamento,
+      dados.status,
+      dados.isReembolso,
+      dados.beneficiarioReembolso,
+      dados.comandaId,
+      dados.comandaCodigo,
+      dados.formaOriginalComanda,
+      dados.observacoes,
+      req.body?.comprovante === undefined ? existente.comprovante : dados.comprovante,
+      agora,
+      id
+    );
+
+    const updated = db.prepare('SELECT * FROM movimentacoes_natal WHERE id = ?').get(id);
+    res.json({
+      success: true,
+      id,
+      movimentacao: normalizarMovimentacaoNatalRow(updated)
+    });
+  } catch (error: any) {
+    const isValidation = /inválid|obrigatóri|maior que zero/i.test(error?.message || '');
+    res.status(isValidation ? 400 : 500).json({ error: error.message });
+  }
+});
+
+router.patch('/natal/movimentacoes/:id/status', (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const existente = db.prepare('SELECT * FROM movimentacoes_natal WHERE id = ?').get(id) as any;
+    if (!existente) {
+      return res.status(404).json({ error: 'Movimentação não encontrada.' });
+    }
+
+    const novoStatus = req.body?.status === 'pendente' ? 'pendente' : 'pago';
+    const formaFinal =
+      existente.tipo === 'devolucao'
+        ? 'dinheiro'
+        : req.body?.formaPagamento
+        ? String(req.body.formaPagamento).toLowerCase() === 'dinheiro'
+          ? 'dinheiro'
+          : 'pix'
+        : existente.formaPagamento;
+
+    db.prepare(`
+      UPDATE movimentacoes_natal
+      SET status = ?, formaPagamento = ?, atualizadaEm = ?
+      WHERE id = ?
+    `).run(novoStatus, formaFinal, new Date().toISOString(), id);
+
+    const updated = db.prepare('SELECT * FROM movimentacoes_natal WHERE id = ?').get(id);
+    res.json({
+      success: true,
+      id,
+      movimentacao: normalizarMovimentacaoNatalRow(updated)
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+router.delete('/natal/movimentacoes/:id', (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    db.prepare('DELETE FROM movimentacoes_natal WHERE id = ?').run(id);
+    res.json({ success: true });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 export default router;

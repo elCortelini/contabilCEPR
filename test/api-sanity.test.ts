@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { initDb } from '../server/db.js';
 import db from '../server/db.js';
+import { calcularBalanceteNatal } from '../src/utils/natalFinanceiro.js';
 
 console.log('🧪 Iniciando testes de integridade e cálculos do Contábil CEPR...');
 
@@ -22,7 +23,9 @@ const requiredTables = [
   'categorias',
   'turmas',
   'alunos',
-  'mensalidades'
+  'mensalidades',
+  'comandas_natal',
+  'movimentacoes_natal'
 ];
 
 for (const reqTable of requiredTables) {
@@ -131,7 +134,123 @@ try {
     }
   }
 
-  console.log('✅ Endpoints HTTP (/api/dashboard, /api/carteiras, /api/natal/comandas) testados com sucesso.');
+  // Teste isolado e auto-limpante para movimentações financeiras do Natal Luz
+  const tempMovIds: number[] = [];
+  try {
+    const mov1Res = await fetch(`http://127.0.0.1:${port}/api/natal/movimentacoes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tipo: 'despesa',
+        descricao: 'Salsichas Teste Sanity',
+        categoria: 'Alimentos / Insumos',
+        fornecedor: 'Atacado Teste',
+        valor: 120.5,
+        data: '2026-12-03',
+        formaPagamento: 'pix',
+        status: 'pago'
+      })
+    });
+    assert.strictEqual(mov1Res.status, 201, 'POST /api/natal/movimentacoes (despesa) deve responder 201');
+    const mov1Data = await mov1Res.json();
+    tempMovIds.push(mov1Data.id);
+
+    const mov2Res = await fetch(`http://127.0.0.1:${port}/api/natal/movimentacoes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tipo: 'despesa',
+        descricao: 'Gelo Reembolso Teste',
+        categoria: 'Bebidas',
+        valor: 35,
+        data: '2026-12-03',
+        formaPagamento: 'pix',
+        status: 'pendente',
+        isReembolso: true,
+        beneficiarioReembolso: 'Prof. Teste'
+      })
+    });
+    assert.strictEqual(mov2Res.status, 201, 'POST /api/natal/movimentacoes (reembolso) deve responder 201');
+    const mov2Data = await mov2Res.json();
+    tempMovIds.push(mov2Data.id);
+    assert.strictEqual(mov2Data.movimentacao?.isReembolso, true);
+
+    const patchMovRes = await fetch(`http://127.0.0.1:${port}/api/natal/movimentacoes/${mov2Data.id}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'pago', formaPagamento: 'dinheiro' })
+    });
+    assert.strictEqual(patchMovRes.status, 200, 'PATCH status da movimentação deve responder 200');
+    const patchMovData = await patchMovRes.json();
+    assert.strictEqual(patchMovData.movimentacao?.status, 'pago');
+    assert.strictEqual(patchMovData.movimentacao?.formaPagamento, 'dinheiro');
+
+    // Regra inviolável: devolução enviada como 'pix' DEVE ser forçada para 'dinheiro'
+    const devRes = await fetch(`http://127.0.0.1:${port}/api/natal/movimentacoes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tipo: 'devolucao',
+        descricao: 'Devolução ticket teste',
+        fornecedor: 'Responsável Teste',
+        valor: 20,
+        data: '2026-12-03',
+        formaPagamento: 'pix',
+        comandaCodigo: 'NL-9999',
+        formaOriginalComanda: 'pix'
+      })
+    });
+    assert.strictEqual(devRes.status, 201, 'POST /api/natal/movimentacoes (devolução) deve responder 201');
+    const devData = await devRes.json();
+    tempMovIds.push(devData.id);
+    assert.strictEqual(
+      devData.movimentacao?.formaPagamento,
+      'dinheiro',
+      'Devolução de ticket deve ser sempre forçada para dinheiro'
+    );
+
+    const listMovRes = await fetch(`http://127.0.0.1:${port}/api/natal/movimentacoes`);
+    assert.strictEqual(listMovRes.status, 200);
+    const listMov = await listMovRes.json();
+    assert.ok(Array.isArray(listMov) && listMov.some((m: any) => m.id === devData.id));
+    console.log('✅ Endpoints /api/natal/movimentacoes validados com sucesso.');
+  } finally {
+    for (const id of tempMovIds) {
+      await fetch(`http://127.0.0.1:${port}/api/natal/movimentacoes/${id}`, { method: 'DELETE' });
+    }
+  }
+
+  // Teste unitário do motor contábil do Natal Luz
+  const balanceteTeste = calcularBalanceteNatal(
+    [
+      { id: 1, estudante: 'A', turma: '101', total: 100, formaPagamento: 'pix', status: 'pago', itens: [{ nome: 'Pastel', quantidade: 10, valorUnitario: 10, subtotal: 100 }] },
+      { id: 2, estudante: 'B', turma: '101', total: 50, formaPagamento: 'dinheiro', status: 'entregue', itens: [{ nome: 'Água', quantidade: 10, valorUnitario: 5, subtotal: 50 }] },
+      { id: 3, estudante: 'C', turma: '102', total: 80, formaPagamento: 'pix', status: 'pendente_conferencia', itens: [] },
+      { id: 4, estudante: 'D', turma: '102', total: 40, formaPagamento: 'pix', status: 'aguardando_comprovante', itens: [] },
+      { id: 5, estudante: 'E', turma: '102', total: 30, formaPagamento: 'pix', status: 'recusado', itens: [] }
+    ],
+    [
+      { id: 10, tipo: 'receita_extra', descricao: 'Caixa Presencial', categoria: 'Caixa Presencial', valor: 40, data: '2026-12-03', formaPagamento: 'dinheiro', status: 'pago' },
+      { id: 11, tipo: 'despesa', descricao: 'Salsicha', categoria: 'Alimentos / Insumos', valor: 60, data: '2026-12-03', formaPagamento: 'pix', status: 'pago' },
+      { id: 12, tipo: 'despesa', descricao: 'Gelo', categoria: 'Bebidas', valor: 15, data: '2026-12-03', formaPagamento: 'dinheiro', status: 'pendente', isReembolso: true, beneficiarioReembolso: 'Ana' },
+      { id: 13, tipo: 'devolucao', descricao: 'Devolução comanda #1', categoria: 'Devolução de Ticket', valor: 20, data: '2026-12-03', formaPagamento: 'pix', status: 'pago', comandaId: 1, comandaCodigo: 'NL-0001', formaOriginalComanda: 'pix' }
+    ]
+  );
+
+  assert.strictEqual(balanceteTeste.comandasConfirmadas.length, 2, 'Apenas comandas pagas/entregues entram na receita');
+  assert.strictEqual(balanceteTeste.comandasPendentes.length, 2, 'Pendentes ficam isoladas');
+  assert.strictEqual(balanceteTeste.valorPendentes, 120);
+  assert.strictEqual(balanceteTeste.receitaBrutaTotal, 190);
+  assert.strictEqual(balanceteTeste.totalDevolucoes, 20);
+  assert.strictEqual(balanceteTeste.receitaLiquidaTotal, 170);
+  assert.strictEqual(balanceteTeste.saldoContaAppPix, 40, '100 PIX - 60 despesa PIX = 40');
+  assert.strictEqual(balanceteTeste.saldoCaixaFisicoDinheiro, 70, '50 comanda + 40 extra - 20 devolução = 70');
+  assert.strictEqual(balanceteTeste.saldoEmCaixaRealizado, 110, '40 + 70 = 110');
+  assert.strictEqual(balanceteTeste.lucroLiquidoCompetencia, 95, '110 - 15 pendente = 95');
+  assert.strictEqual(balanceteTeste.devolucoesPorComandaId['1'], 20);
+  console.log('✅ Motor contábil calcularBalanceteNatal validado com todas as invariantes.');
+
+  console.log('✅ Endpoints HTTP (/api/dashboard, /api/carteiras, /api/natal/comandas, /api/natal/movimentacoes) testados com sucesso.');
 } finally {
   server.close();
 }

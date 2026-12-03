@@ -41,7 +41,10 @@ import {
   Maximize2,
   Pencil,
   X,
-  Lock
+  Lock,
+  Wallet,
+  RotateCcw,
+  AlertTriangle
 } from 'lucide-react';
 import { VENDAS_ONLINE_ENCERRADAS } from './PedidoNatalPublico';
 import { api } from '../services/api';
@@ -56,6 +59,13 @@ import {
 } from '../utils/pix';
 import { ComandasPrintModal } from '../components/natal/ComandasPrintModal';
 import { BalancetePrintModal } from '../components/natal/BalancetePrintModal';
+import { FinanceiroNatalTab } from '../components/natal/FinanceiroNatalTab';
+import {
+  MovimentacaoNatal,
+  calcularBalanceteNatal,
+  isComandaConfirmada
+} from '../utils/natalFinanceiro';
+import { formatLocalDate } from '../utils/formatters';
 import { TURMAS_OFICIAIS } from '../data/turmasAlunosOficiais';
 
 // Cardápio oficial da ficha enviada
@@ -70,8 +80,12 @@ const PRODUTOS_INICIAIS = [
 ];
 
 export const NatalLuz: React.FC = () => {
-  const [activeSubTab, setActiveSubTab] = useState<'nova' | 'comandas' | 'cozinha' | 'arrecadacao'>('nova');
+  const [activeSubTab, setActiveSubTab] = useState<'nova' | 'comandas' | 'cozinha' | 'despesas' | 'arrecadacao'>('nova');
   const [loading, setLoading] = useState(false);
+
+  // Movimentações Financeiras do Natal Luz (Despesas, Receitas Extras, Devoluções)
+  const [movimentacoesNatal, setMovimentacoesNatal] = useState<MovimentacaoNatal[]>([]);
+  const [devolucaoPreSelecionada, setDevolucaoPreSelecionada] = useState<any | null>(null);
 
   // Formulário da Nova Comanda
   const [estudante, setEstudante] = useState('');
@@ -190,16 +204,18 @@ export const NatalLuz: React.FC = () => {
   // Resumo da Cozinha
   const [resumoCozinha, setResumoCozinha] = useState<any>(null);
 
-  // Carrega comandas e resumo
+  // Carrega comandas, resumo e movimentações financeiras da festa
   const carregarDados = async () => {
     setLoading(true);
     try {
-      const [lista, resumo] = await Promise.all([
+      const [lista, resumo, movs] = await Promise.all([
         api.getNatalComandas(),
-        api.getNatalResumo()
+        api.getNatalResumo(),
+        api.getNatalMovimentacoes()
       ]);
       setComandas(lista || []);
       setResumoCozinha(resumo || null);
+      setMovimentacoesNatal(movs || []);
     } catch (e) {
       console.error('Erro ao carregar dados do Natal Luz:', e);
     } finally {
@@ -814,72 +830,20 @@ export const NatalLuz: React.FC = () => {
     }
   };
 
-  // Cálculos consolidados para a aba Arrecadação (Contábil)
-  const turmasCalculadas = useMemo(() => {
-    const mapa: Record<string, { totalComandas: number; totalPix: number; totalDinheiro: number; total: number }> = {};
-    let totalGeral = 0;
+  // Cálculos consolidados para o Balancete Contábil Completo (apenas comandas confirmadas + movimentações)
+  const balanceteNatal = useMemo(
+    () => calcularBalanceteNatal(comandas, movimentacoesNatal),
+    [comandas, movimentacoesNatal]
+  );
 
-    for (const c of comandas) {
-      const nomeTurma = (c.turma || '').trim() || 'Sem Turma Definida';
-      const valor = parseFloat(c.total) || 0;
-      totalGeral += valor;
+  const turmasCalculadas = balanceteNatal.turmasCalculadas;
+  const produtosCalculados = balanceteNatal.produtosCalculados;
 
-      if (!mapa[nomeTurma]) {
-        mapa[nomeTurma] = { totalComandas: 0, totalPix: 0, totalDinheiro: 0, total: 0 };
-      }
-      mapa[nomeTurma].totalComandas += 1;
-      mapa[nomeTurma].total += valor;
-      if (c.formaPagamento === 'dinheiro') {
-        mapa[nomeTurma].totalDinheiro += valor;
-      } else {
-        mapa[nomeTurma].totalPix += valor;
-      }
-    }
-
-    return Object.entries(mapa)
-      .map(([turma, dados]) => ({
-        turma,
-        ...dados,
-        porcentagem: totalGeral > 0 ? (dados.total / totalGeral) * 100 : 0
-      }))
-      .sort((a, b) => b.total - a.total);
-  }, [comandas]);
-
-  const produtosCalculados = useMemo(() => {
-    const mapa: Record<string, { nome: string; quantidade: number; valorUnitario: number; valorTotal: number }> = {};
-    let totalGeral = 0;
-
-    for (const c of comandas) {
-      const itens = Array.isArray(c.itens) ? c.itens : [];
-      for (const it of itens) {
-        const nome = it.nome || 'Item';
-        const qtd = parseInt(it.quantidade) || 0;
-        const unit = parseFloat(it.valorUnitario) || 0;
-        const sub = parseFloat(it.subtotal || it.total) || (qtd * unit);
-        totalGeral += sub;
-
-        if (!mapa[nome]) {
-          mapa[nome] = { nome, quantidade: 0, valorUnitario: unit, valorTotal: 0 };
-        }
-        mapa[nome].quantidade += qtd;
-        mapa[nome].valorTotal += sub;
-        if (!mapa[nome].valorUnitario && unit > 0) {
-          mapa[nome].valorUnitario = unit;
-        }
-      }
-    }
-
-    return Object.values(mapa)
-      .map((p) => ({
-        ...p,
-        porcentagem: totalGeral > 0 ? (p.valorTotal / totalGeral) * 100 : 0
-      }))
-      .sort((a, b) => b.valorTotal - a.valorTotal);
-  }, [comandas]);
-
-  // Filtragem de comandas na aba Arrecadação
+  // Filtragem de comandas confirmadas na aba Arrecadação
   const comandasArrecadacaoFiltradas = useMemo(() => {
     return comandas.filter((c) => {
+      if (!isComandaConfirmada(c)) return false;
+
       const matchBusca =
         !buscaArrecadacao.trim() ||
         (c.estudante || '').toLowerCase().includes(buscaArrecadacao.toLowerCase()) ||
@@ -901,10 +865,87 @@ export const NatalLuz: React.FC = () => {
     });
   }, [comandas, buscaArrecadacao, filtroFormaArrecadacao, filtroTurmaArrecadacao]);
 
-  // Exportação CSV do Contábil
+  // Exportação CSV do Contábil (DRE + Conciliação + Despesas + Receitas Extras + Devoluções + Comandas Confirmadas)
   const handleExportarCsvContabil = () => {
-    const headers = [
+    const moedaCsv = (v: number) => (Number(v) || 0).toFixed(2).replace('.', ',');
+    const esc = (txt: any) => `"${String(txt ?? '').replace(/"/g, '""')}"`;
+
+    const linhas: string[] = [];
+
+    linhas.push('RESUMO CONTABIL NATAL LUZ CEPR');
+    linhas.push(['Indicador', 'Valor (R$)'].join(';'));
+    linhas.push([esc('Receita Comandas Confirmadas (PIX)'), esc(moedaCsv(balanceteNatal.receitaComandasPix))].join(';'));
+    linhas.push([esc('Receita Comandas Confirmadas (Dinheiro)'), esc(moedaCsv(balanceteNatal.receitaComandasDinheiro))].join(';'));
+    linhas.push([esc('Receitas Extras (PIX)'), esc(moedaCsv(balanceteNatal.receitasExtrasPix))].join(';'));
+    linhas.push([esc('Receitas Extras (Dinheiro)'), esc(moedaCsv(balanceteNatal.receitasExtrasDinheiro))].join(';'));
+    linhas.push([esc('Receita Bruta Total'), esc(moedaCsv(balanceteNatal.receitaBrutaTotal))].join(';'));
+    linhas.push([esc('(-) Devoluções de Tickets (Dinheiro)'), esc(moedaCsv(balanceteNatal.totalDevolucoes))].join(';'));
+    linhas.push([esc('(=) Receita Líquida da Festa'), esc(moedaCsv(balanceteNatal.receitaLiquidaTotal))].join(';'));
+    linhas.push([esc('(-) Despesas Pagas (PIX Conta APP)'), esc(moedaCsv(balanceteNatal.despesasPagasPix))].join(';'));
+    linhas.push([esc('(-) Despesas Pagas (Dinheiro Caixa)'), esc(moedaCsv(balanceteNatal.despesasPagasDinheiro))].join(';'));
+    linhas.push([esc('(-) Despesas A Pagar / Pendentes'), esc(moedaCsv(balanceteNatal.totalDespesasPendentes))].join(';'));
+    linhas.push([esc('(=) Lucro Líquido da Festa'), esc(moedaCsv(balanceteNatal.lucroLiquidoCompetencia))].join(';'));
+    linhas.push([esc('Saldo na Conta APP (PIX)'), esc(moedaCsv(balanceteNatal.saldoContaAppPix))].join(';'));
+    linhas.push([esc('Saldo no Caixa Físico (Dinheiro)'), esc(moedaCsv(balanceteNatal.saldoCaixaFisicoDinheiro))].join(';'));
+    linhas.push('');
+
+    linhas.push('DESPESAS, FORNECEDORES E REEMBOLSOS');
+    linhas.push(['ID', 'Data', 'Descrição', 'Categoria', 'Fornecedor', 'Reembolso', 'Beneficiário', 'Origem', 'Status', 'Valor (R$)'].join(';'));
+    balanceteNatal.despesas.forEach((d) => {
+      linhas.push([
+        d.id,
+        esc(formatLocalDate(d.data)),
+        esc(d.descricao),
+        esc(d.categoria),
+        esc(d.fornecedor || ''),
+        esc(d.isReembolso ? 'SIM' : 'NÃO'),
+        esc(d.beneficiarioReembolso || ''),
+        esc(d.formaPagamento === 'dinheiro' ? 'DINHEIRO' : 'PIX APP'),
+        esc(d.status === 'pendente' ? 'A PAGAR' : 'PAGO'),
+        esc(moedaCsv(d.valor))
+      ].join(';'));
+    });
+    linhas.push('');
+
+    if (balanceteNatal.receitasExtras.length > 0) {
+      linhas.push('RECEITAS EXTRAS DA FESTA');
+      linhas.push(['ID', 'Data', 'Descrição', 'Categoria', 'Origem/Pagador', 'Destino', 'Valor (R$)'].join(';'));
+      balanceteNatal.receitasExtras.forEach((r) => {
+        linhas.push([
+          r.id,
+          esc(formatLocalDate(r.data)),
+          esc(r.descricao),
+          esc(r.categoria),
+          esc(r.fornecedor || ''),
+          esc(r.formaPagamento === 'dinheiro' ? 'DINHEIRO' : 'PIX APP'),
+          esc(moedaCsv(r.valor))
+        ].join(';'));
+      });
+      linhas.push('');
+    }
+
+    if (balanceteNatal.devolucoes.length > 0) {
+      linhas.push('DEVOLUÇÕES DE TICKETS (DINHEIRO)');
+      linhas.push(['ID', 'Data', 'Descrição', 'Solicitante', 'Comanda Ref.', 'Forma Orig. Comanda', 'Saída', 'Valor (R$)'].join(';'));
+      balanceteNatal.devolucoes.forEach((dev) => {
+        linhas.push([
+          dev.id,
+          esc(formatLocalDate(dev.data)),
+          esc(dev.descricao),
+          esc(dev.fornecedor || ''),
+          esc(dev.comandaCodigo || 'Avulso'),
+          esc((dev.formaOriginalComanda || '-').toUpperCase()),
+          esc('DINHEIRO'),
+          esc(moedaCsv(dev.valor))
+        ].join(';'));
+      });
+      linhas.push('');
+    }
+
+    linhas.push('COMANDAS CONFIRMADAS (PAGAS / ENTREGUES)');
+    linhas.push([
       'ID Comanda',
+      'Código',
       'Data/Hora',
       'Estudante',
       'Turma',
@@ -916,37 +957,37 @@ export const NatalLuz: React.FC = () => {
       'Qtd Total Itens',
       'Itens Detalhados',
       'Valor Total (R$)'
-    ];
+    ].join(';'));
 
-    const rows = comandas.map((c) => {
+    balanceteNatal.comandasConfirmadas.forEach((c) => {
       const itens = Array.isArray(c.itens) ? c.itens : [];
       const itensTexto = itens.map((it: any) => `${it.quantidade}x ${it.nome}`).join(' | ');
       const qtdTotal = itens.reduce((acc: number, it: any) => acc + (parseInt(it.quantidade) || 0), 0);
-      const totalNum = (parseFloat(c.total) || 0).toFixed(2).replace('.', ',');
       const dataStr = c.criadaEm ? new Date(c.criadaEm).toLocaleString('pt-BR') : '';
 
-      return [
+      linhas.push([
         `#${c.id}`,
-        `"${dataStr}"`,
-        `"${(c.estudante || '').replace(/"/g, '""')}"`,
-        `"${(c.turma || '').replace(/"/g, '""')}"`,
-        `"${(c.professor || '').replace(/"/g, '""')}"`,
-        `"${(c.responsavel || '').replace(/"/g, '""')}"`,
-        `"${(c.telefone || '').replace(/"/g, '""')}"`,
-        `"${(c.formaPagamento || '').toUpperCase()}"`,
-        `"${c.ticketEntregue ? 'ENTREGUE' : 'PENDENTE'}"`,
+        esc(c.codigoPedido || `NL-${String(c.id).padStart(4, '0')}`),
+        esc(dataStr),
+        esc(c.estudante || ''),
+        esc(c.turma || ''),
+        esc(c.professor || ''),
+        esc(c.responsavel || ''),
+        esc(c.telefone || ''),
+        esc((c.formaPagamento || '').toUpperCase()),
+        esc(c.ticketEntregue ? 'ENTREGUE' : 'PAGO'),
         qtdTotal,
-        `"${itensTexto.replace(/"/g, '""')}"`,
-        `"${totalNum}"`
-      ].join(';');
+        esc(itensTexto),
+        esc(moedaCsv(parseFloat(c.total) || 0))
+      ].join(';'));
     });
 
-    const csvContent = '\uFEFF' + [headers.join(';'), ...rows].join('\r\n');
+    const csvContent = '\uFEFF' + linhas.join('\r\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `relatorio_contabil_natal_luz_cepr_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute('download', `balancete_completo_natal_luz_cepr_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1076,6 +1117,25 @@ export const NatalLuz: React.FC = () => {
             </button>
             <button
               onClick={() => {
+                setActiveSubTab('despesas');
+                carregarDados();
+              }}
+              className={`flex-1 sm:flex-initial px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5 ${
+                activeSubTab === 'despesas'
+                  ? 'bg-gradient-to-r from-amber-600 to-amber-500 text-white shadow-lg shadow-amber-900/50'
+                  : 'text-slate-300 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <Wallet className="w-4 h-4" />
+              <span>Despesas & Caixa</span>
+              {balanceteNatal.totalDespesasPendentes > 0 && (
+                <span className="ml-1 px-1.5 py-0.2 bg-rose-950 text-rose-300 text-[10px] rounded-full font-black border border-rose-500/40">
+                  {balanceteNatal.despesas.filter((d) => d.status === 'pendente').length}
+                </span>
+              )}
+            </button>
+            <button
+              onClick={() => {
                 setActiveSubTab('arrecadacao');
                 carregarDados();
               }}
@@ -1086,7 +1146,7 @@ export const NatalLuz: React.FC = () => {
               }`}
             >
               <DollarSign className="w-4 h-4" />
-              <span>Arrecadação</span>
+              <span>Balancete</span>
             </button>
           </div>
         </div>
@@ -1731,6 +1791,17 @@ export const NatalLuz: React.FC = () => {
                                 </>
                               )}
                             </span>
+                            {(balanceteNatal.devolucoesPorComandaId[String(cmd.id)] || 0) > 0 && (
+                              <span className="text-[10px] font-black px-2 py-0.5 rounded-full flex items-center gap-1 bg-orange-950/80 text-orange-300 border border-orange-500/40">
+                                <RotateCcw className="w-3 h-3" />
+                                <span>
+                                  Devolvido R${' '}
+                                  {balanceteNatal.devolucoesPorComandaId[String(cmd.id)]
+                                    .toFixed(2)
+                                    .replace('.', ',')}
+                                </span>
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1837,6 +1908,22 @@ export const NatalLuz: React.FC = () => {
                             <Pencil className="w-3.5 h-3.5 text-amber-400" />
                             <span>Editar</span>
                           </button>
+
+                          {/* Atalho de Devolução em Dinheiro (para comandas confirmadas) */}
+                          {isComandaConfirmada(cmd) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDevolucaoPreSelecionada(cmd);
+                                setActiveSubTab('despesas');
+                              }}
+                              className="px-3 py-1.5 rounded-xl bg-orange-950/70 hover:bg-orange-900/70 text-orange-300 border border-orange-500/40 text-xs font-bold transition flex items-center gap-1 cursor-pointer"
+                              title="Registrar devolução de ticket em dinheiro para esta comanda"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5 text-orange-400" />
+                              <span>Devolver</span>
+                            </button>
+                          )}
 
                           {/* Imprimir Comanda Individual */}
                           <button
@@ -1981,10 +2068,49 @@ export const NatalLuz: React.FC = () => {
         )}
 
         {/* ============================================================== */}
-        {/* ABA 4: ARRECADAÇÃO (PAINEL CONTÁBIL COMPLETO)                  */}
+        {/* ABA 4: DESPESAS, FORNECEDORES, REEMBOLSOS, EXTRAS & DEVOLUÇÕES */}
+        {/* ============================================================== */}
+        {activeSubTab === 'despesas' && (
+          <FinanceiroNatalTab
+            comandas={comandas}
+            movimentacoes={movimentacoesNatal}
+            balancete={balanceteNatal}
+            onReload={carregarDados}
+            onOpenBalancetePrint={() => setModalBalancete(true)}
+            devolucaoPreSelecionada={devolucaoPreSelecionada}
+            onClearDevolucaoPreSelecionada={() => setDevolucaoPreSelecionada(null)}
+          />
+        )}
+
+        {/* ============================================================== */}
+        {/* ABA 5: ARRECADAÇÃO / BALANCETE CONTÁBIL COMPLETO               */}
         {/* ============================================================== */}
         {activeSubTab === 'arrecadacao' && (
           <div className="space-y-5 animate-in fade-in duration-200">
+            {/* Banner de aviso caso existam comandas pendentes fora da soma oficial */}
+            {balanceteNatal.comandasPendentes.length > 0 && (
+              <div className="bg-amber-950/50 border border-amber-500/40 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-200">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  <span>
+                    Existem <strong>{balanceteNatal.comandasPendentes.length}</strong> comanda(s) pendente(s) de comprovação/aprovação (totalizando{' '}
+                    <strong>R$ {balanceteNatal.valorPendentes.toFixed(2).replace('.', ',')}</strong>) que{' '}
+                    <strong>não entram</strong> no fechamento oficial abaixo até serem aprovadas.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveSubTab('comandas');
+                    setFiltroStatus('pendente_conferencia');
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-bold shrink-0 cursor-pointer"
+                >
+                  Conferir Comandas
+                </button>
+              </div>
+            )}
+
             {/* Topo com Ações Contábeis */}
             <div className="bg-slate-800/80 border border-slate-700/80 rounded-2xl p-4 sm:p-5 shadow-lg flex flex-col md:flex-row items-center justify-between gap-4">
               <div className="flex items-center gap-3">
@@ -1993,10 +2119,10 @@ export const NatalLuz: React.FC = () => {
                 </div>
                 <div>
                   <h2 className="font-extrabold text-base sm:text-lg text-white tracking-wide">
-                    Painel de Arrecadação & Contábil
+                    Balancete Contábil Completo • Natal Luz
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Prestação de contas, balancete consolidado e arrecadação por turma e produto
+                    Receitas confirmadas, despesas, devoluções em dinheiro e conciliação Conta APP vs. Caixa Físico
                   </p>
                 </div>
               </div>
@@ -2005,9 +2131,18 @@ export const NatalLuz: React.FC = () => {
               <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto justify-end">
                 <button
                   type="button"
+                  onClick={() => setActiveSubTab('despesas')}
+                  className="flex-1 sm:flex-initial px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40 text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Wallet className="w-4 h-4" />
+                  <span>Lançar Despesa / Devolução</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={handleExportarCsvContabil}
-                  className="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-xs font-bold transition flex items-center justify-center gap-2 shadow-md active:scale-95"
-                  title="Baixar planilha completa das vendas em formato CSV para Excel"
+                  className="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-xs font-bold transition flex items-center justify-center gap-2 shadow-md active:scale-95 cursor-pointer"
+                  title="Baixar planilha completa do balancete em formato CSV para Excel"
                 >
                   <Download className="w-4 h-4 text-emerald-400" />
                   <span>Exportar CSV</span>
@@ -2025,65 +2160,153 @@ export const NatalLuz: React.FC = () => {
               </div>
             </div>
 
-            {/* Cards de Métricas Financeiras Consolidadas */}
+            {/* Cards de Métricas Financeiras Consolidadas (DRE) */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="bg-slate-800/80 border border-slate-700/80 rounded-2xl p-4">
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Faturamento Total
-                </span>
-                <span className="text-xl sm:text-2xl font-black text-amber-400 mt-1 block font-mono">
-                  R$ {(resumoCozinha?.faturamentoTotal || 0).toFixed(2).replace('.', ',')}
-                </span>
-                <span className="text-[10px] text-slate-400 font-medium">
-                  {comandas.length} comanda(s) emitida(s)
-                </span>
-              </div>
-
               <div className="bg-slate-800/80 border border-emerald-500/30 rounded-2xl p-4">
-                <span className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider block">
-                  Total em PIX
-                </span>
-                <span className="text-xl sm:text-2xl font-black text-emerald-300 mt-1 block font-mono">
-                  R$ {(resumoCozinha?.totalPix || 0).toFixed(2).replace('.', ',')}
-                </span>
-                <span className="text-[10px] text-emerald-400/80 font-medium">
-                  Conta Escolar (
-                  {(resumoCozinha?.faturamentoTotal || 0) > 0
-                    ? (((resumoCozinha?.totalPix || 0) / resumoCozinha.faturamentoTotal) * 100).toFixed(1)
-                    : '0'}
-                  %)
-                </span>
-              </div>
-
-              <div className="bg-slate-800/80 border border-amber-500/30 rounded-2xl p-4">
-                <span className="text-[11px] font-bold text-amber-400 uppercase tracking-wider block">
-                  Total em Dinheiro
-                </span>
-                <span className="text-xl sm:text-2xl font-black text-amber-300 mt-1 block font-mono">
-                  R$ {(resumoCozinha?.totalDinheiro || 0).toFixed(2).replace('.', ',')}
-                </span>
-                <span className="text-[10px] text-amber-400/80 font-medium">
-                  Caixa Físico (
-                  {(resumoCozinha?.faturamentoTotal || 0) > 0
-                    ? (((resumoCozinha?.totalDinheiro || 0) / resumoCozinha.faturamentoTotal) * 100).toFixed(1)
-                    : '0'}
-                  %)
-                </span>
-              </div>
-
-              <div className="bg-slate-800/80 border border-slate-700/80 rounded-2xl p-4">
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Ticket Médio
+                <span className="text-[11px] font-bold text-emerald-300 uppercase tracking-wider block">
+                  Receita Líquida
                 </span>
                 <span className="text-xl sm:text-2xl font-black text-white mt-1 block font-mono">
-                  R${' '}
-                  {comandas.length > 0
-                    ? ((resumoCozinha?.faturamentoTotal || 0) / comandas.length).toFixed(2).replace('.', ',')
-                    : '0,00'}
+                  R$ {balanceteNatal.receitaLiquidaTotal.toFixed(2).replace('.', ',')}
                 </span>
-                <span className="text-[10px] text-slate-400">Por pedido emitido</span>
+                <span className="text-[10px] text-slate-400 font-medium block mt-0.5">
+                  Bruta: R$ {balanceteNatal.receitaBrutaTotal.toFixed(2).replace('.', ',')} ({balanceteNatal.comandasConfirmadas.length} comandas + {balanceteNatal.receitasExtras.length} extras)
+                </span>
+              </div>
+
+              <div className="bg-slate-800/80 border border-rose-500/30 rounded-2xl p-4">
+                <span className="text-[11px] font-bold text-rose-300 uppercase tracking-wider block">
+                  Despesas Totais
+                </span>
+                <span className="text-xl sm:text-2xl font-black text-rose-300 mt-1 block font-mono">
+                  R$ {balanceteNatal.totalDespesas.toFixed(2).replace('.', ',')}
+                </span>
+                <span className="text-[10px] text-slate-400 font-medium block mt-0.5">
+                  Pagas: R$ {balanceteNatal.totalDespesasPagas.toFixed(2).replace('.', ',')} • A Pagar: R$ {balanceteNatal.totalDespesasPendentes.toFixed(2).replace('.', ',')}
+                </span>
+              </div>
+
+              <div className="bg-slate-800/80 border border-orange-500/30 rounded-2xl p-4">
+                <span className="text-[11px] font-bold text-orange-300 uppercase tracking-wider block">
+                  Devoluções (Dinheiro)
+                </span>
+                <span className="text-xl sm:text-2xl font-black text-orange-300 mt-1 block font-mono">
+                  R$ {balanceteNatal.totalDevolucoes.toFixed(2).replace('.', ',')}
+                </span>
+                <span className="text-[10px] text-slate-400 font-medium block mt-0.5">
+                  {balanceteNatal.devolucoes.length} estorno(s) abatidos do caixa físico
+                </span>
+              </div>
+
+              <div className="bg-gradient-to-br from-emerald-950/70 to-slate-900 border-2 border-emerald-500/50 rounded-2xl p-4">
+                <span className="text-[11px] font-black text-emerald-300 uppercase tracking-wider block">
+                  Lucro Líquido da Festa
+                </span>
+                <span
+                  className={`text-xl sm:text-2xl font-black mt-1 block font-mono ${
+                    balanceteNatal.lucroLiquidoCompetencia >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                  }`}
+                >
+                  R$ {balanceteNatal.lucroLiquidoCompetencia.toFixed(2).replace('.', ',')}
+                </span>
+                <span className="text-[10px] text-emerald-300/80 font-bold block mt-0.5">
+                  Margem líquida: {balanceteNatal.margemLiquidaPercent.toFixed(1)}%
+                </span>
               </div>
             </div>
+
+            {/* Quadro de Conciliação Conta APP (PIX) vs Caixa Físico (Dinheiro) */}
+            <div className="bg-slate-800/80 border border-slate-700/80 rounded-2xl p-4 sm:p-5 shadow-lg space-y-3">
+              <div className="flex items-center justify-between border-b border-slate-700/60 pb-2.5">
+                <div className="flex items-center gap-2">
+                  <Wallet className="w-5 h-5 text-amber-400" />
+                  <h3 className="font-bold text-sm sm:text-base text-white">
+                    Conciliação Financeira: Conta APP (PIX) vs. Caixa Físico (Dinheiro)
+                  </h3>
+                </div>
+                <span className="text-xs text-slate-400">
+                  Realizado em caixa: <strong className="text-white font-mono">R$ {balanceteNatal.saldoEmCaixaRealizado.toFixed(2).replace('.', ',')}</strong>
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="bg-slate-900/70 border border-emerald-500/30 rounded-xl p-3.5 space-y-1.5 text-xs">
+                  <div className="flex justify-between items-center">
+                    <span className="font-black text-emerald-300 uppercase tracking-wider">Conta Bancária APP (PIX)</span>
+                    <span className="font-mono font-black text-base text-emerald-400">
+                      R$ {balanceteNatal.saldoContaAppPix.toFixed(2).replace('.', ',')}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-slate-400">
+                    <span>(+) Comandas PIX + Extras PIX</span>
+                    <span className="font-mono text-slate-200">R$ {balanceteNatal.receitaBrutaPix.toFixed(2).replace('.', ',')}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-400">
+                    <span>(-) Despesas pagas pela Conta APP</span>
+                    <span className="font-mono text-rose-300">- R$ {balanceteNatal.despesasPagasPix.toFixed(2).replace('.', ',')}</span>
+                  </div>
+                </div>
+
+                <div className="bg-slate-900/70 border border-amber-500/30 rounded-xl p-3.5 space-y-1.5 text-xs">
+                  <div className="flex justify-between items-center">
+                    <span className="font-black text-amber-300 uppercase tracking-wider">Caixa Físico (Dinheiro)</span>
+                    <span
+                      className={`font-mono font-black text-base ${
+                        balanceteNatal.saldoCaixaFisicoDinheiro >= 0 ? 'text-amber-400' : 'text-rose-400'
+                      }`}
+                    >
+                      R$ {balanceteNatal.saldoCaixaFisicoDinheiro.toFixed(2).replace('.', ',')}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-slate-400">
+                    <span>(+) Comandas Dinheiro + Extras Dinheiro</span>
+                    <span className="font-mono text-slate-200">R$ {balanceteNatal.receitaBrutaDinheiro.toFixed(2).replace('.', ',')}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-400">
+                    <span>(-) Despesas em Dinheiro + Devoluções</span>
+                    <span className="font-mono text-rose-300">
+                      - R$ {(balanceteNatal.despesasPagasDinheiro + balanceteNatal.totalDevolucoes).toFixed(2).replace('.', ',')}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Resumo de Despesas por Categoria (se houver despesas) */}
+            {balanceteNatal.despesasPorCategoria.length > 0 && (
+              <div className="bg-slate-800/80 border border-slate-700/80 rounded-2xl p-4 sm:p-5 shadow-lg space-y-3">
+                <div className="flex items-center justify-between border-b border-slate-700/60 pb-2.5">
+                  <h3 className="font-bold text-sm sm:text-base text-white">
+                    Resumo de Despesas por Categoria
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setActiveSubTab('despesas')}
+                    className="text-xs font-bold text-amber-300 hover:underline cursor-pointer"
+                  >
+                    Gerenciar lançamentos →
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {balanceteNatal.despesasPorCategoria.map((cat) => (
+                    <div key={cat.categoria} className="bg-slate-900/70 border border-slate-700 rounded-xl p-3 text-xs">
+                      <div className="flex justify-between font-bold text-white">
+                        <span>{cat.categoria}</span>
+                        <span className="font-mono text-rose-300">R$ {cat.total.toFixed(2).replace('.', ',')}</span>
+                      </div>
+                      <div className="flex justify-between text-[11px] text-slate-400 mt-1">
+                        <span>{cat.qtd} lançamento(s) • {cat.porcentagem.toFixed(1)}%</span>
+                        {cat.pendente > 0 && (
+                          <span className="text-amber-300 font-semibold">
+                            A pagar: R$ {cat.pendente.toFixed(2).replace('.', ',')}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* SEÇÃO 1: Arrecadação Consolidada por Turma */}
             <div className="bg-slate-800/80 border border-slate-700/80 rounded-2xl p-4 sm:p-5 shadow-lg space-y-3">
@@ -2498,10 +2721,7 @@ export const NatalLuz: React.FC = () => {
       {/* ============================================================== */}
       {modalBalancete && (
         <BalancetePrintModal
-          resumo={resumoCozinha}
-          comandas={comandas}
-          turmasCalculadas={turmasCalculadas}
-          produtosCalculados={produtosCalculados}
+          balancete={balanceteNatal}
           onClose={() => setModalBalancete(false)}
         />
       )}
