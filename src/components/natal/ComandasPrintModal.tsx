@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { Printer, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Printer } from 'lucide-react';
 
 interface ItemComanda {
   id?: string;
@@ -42,6 +43,20 @@ export const ComandasPrintModal: React.FC<ComandasPrintModalProps> = ({
   const [marcarEntregue, setMarcarEntregue] = useState(true);
   const [processando, setProcessando] = useState(false);
 
+  useEffect(() => {
+    const previousTitle = document.title;
+    document.body.classList.add('printing-portal-active');
+    document.title =
+      turmaFiltro && turmaFiltro !== 'todas'
+        ? `Protocolo_Entrega_Turma_${turmaFiltro.replace(/\s+/g, '_')}_Natal_Luz_2026`
+        : 'Protocolo_Entrega_Comandas_Natal_Luz_2026';
+
+    return () => {
+      document.body.classList.remove('printing-portal-active');
+      document.title = previousTitle;
+    };
+  }, [turmaFiltro]);
+
   // Agrupa as comandas por turma para gerar o relatório/protocolo oficial
   const turmasAgrupadas = React.useMemo(() => {
     const mapa: Record<string, ComandaParaImpressao[]> = {};
@@ -60,7 +75,6 @@ export const ComandasPrintModal: React.FC<ComandasPrintModalProps> = ({
       return {
         turmaNome: tNome,
         comandas: listaAlunos,
-        totalGeral: listaAlunos.reduce((acc, c) => acc + (parseFloat(c.total as any) || 0), 0)
       };
     });
   }, [comandas, turmaFiltro]);
@@ -82,12 +96,27 @@ export const ComandasPrintModal: React.FC<ComandasPrintModalProps> = ({
     }
   };
 
-  const formatarMoeda = (val: number) => {
-    return (val || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const getStatusPagamento = (c: ComandaParaImpressao) => {
+    if ((c.formaPagamento || '').toLowerCase() === 'dinheiro') {
+      return {
+        label: 'DINHEIRO',
+        className: 'text-emerald-900 bg-emerald-50 border-emerald-300',
+      };
+    }
+    if (c.status === 'pago' || c.status === 'entregue') {
+      return {
+        label: 'PIX_PAGO',
+        className: 'text-sky-900 bg-sky-50 border-sky-300',
+      };
+    }
+    return {
+      label: 'PIX_PENDENTE',
+      className: 'text-amber-900 bg-amber-50 border-amber-300',
+    };
   };
 
-  return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/80 backdrop-blur-sm flex flex-col items-center justify-start p-2 sm:p-6 print:p-0 print:bg-white print:static print:overflow-visible">
+  return createPortal(
+    <div className="print-portal-root fixed inset-0 z-50 overflow-y-auto bg-slate-950/80 backdrop-blur-sm flex flex-col items-center justify-start p-2 sm:p-6 print:p-0 print:bg-white print:static print:block print:overflow-visible">
       {/* Barra de Controle Superior (Oculta na Impressão) */}
       <div className="no-print bg-slate-900 border border-slate-700/80 rounded-2xl p-4 sm:p-5 shadow-2xl w-full max-w-5xl mb-4 text-slate-100 flex flex-col md:flex-row items-center justify-between gap-4">
         <div>
@@ -134,7 +163,7 @@ export const ComandasPrintModal: React.FC<ComandasPrintModalProps> = ({
             className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-green-500 hover:from-emerald-500 hover:to-green-400 text-white text-xs font-black tracking-wide flex items-center gap-2 shadow-lg shadow-emerald-950 transition active:scale-95 cursor-pointer disabled:opacity-50"
           >
             <Printer className="w-4 h-4" />
-            <span>{processando ? 'Preparando...' : 'Confirmar & Imprimir'}</span>
+            <span>{processando ? 'Preparando...' : 'Confirmar & Imprimir (PDF)'}</span>
           </button>
         </div>
       </div>
@@ -144,7 +173,7 @@ export const ComandasPrintModal: React.FC<ComandasPrintModalProps> = ({
         id="relatorio-impressao-area"
         className="w-full max-w-5xl space-y-6 print:space-y-0 print:max-w-none print:w-full print:m-0 print:p-0 print:block"
       >
-        {turmasAgrupadas.map(({ turmaNome, comandas: listaComandas, totalGeral }) => (
+        {turmasAgrupadas.map(({ turmaNome, comandas: listaComandas }) => (
           <div
             key={turmaNome}
             className="bg-white text-slate-900 rounded-2xl p-6 sm:p-8 shadow-2xl border border-slate-300 print:border-none print:shadow-none print:p-4 print:rounded-none page-break-comandas mb-6 print:mb-0"
@@ -175,50 +204,53 @@ export const ComandasPrintModal: React.FC<ComandasPrintModalProps> = ({
             </p>
 
             {/* Tabela de Alunos e Assinaturas */}
-            <div className="border border-slate-300 rounded-lg overflow-hidden">
+            <div className="border border-slate-300 rounded-lg overflow-hidden print:overflow-visible print:rounded-none">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-slate-100 border-b border-slate-300 text-slate-700 font-bold uppercase text-[10px] tracking-wider">
-                    <th className="p-2.5 w-24">CÓDIGO</th>
-                    <th className="p-2.5">ALUNO(A)</th>
-                    <th className="p-2.5">ITENS ADQUIRIDOS</th>
-                    <th className="p-2.5 w-24 text-right">VALOR</th>
-                    <th className="p-2.5 w-56 sm:w-64 text-center">VISTO / ASSINATURA DO ALUNO</th>
+                    <th className="p-2 w-20 print:w-16">CÓDIGO</th>
+                    <th className="p-2">ALUNO(A)</th>
+                    <th className="p-2">ITENS ADQUIRIDOS</th>
+                    <th className="p-2 w-24 print:w-20 text-center">VALOR</th>
+                    <th className="p-2 w-44 sm:w-52 print:w-44 text-center">VISTO / ASSINATURA DO ALUNO</th>
                   </tr>
                 </thead>
                 <tbody>
                   {listaComandas.map((c, i) => {
-                    const itensTexto = (Array.isArray(c.itens) ? c.itens : [])
-                      .map(it => `${it.quantidade}x ${it.nome}`)
-                      .join(', ');
-                    const totalNum = parseFloat(c.total as any) || 0;
+                    const itens = Array.isArray(c.itens) ? c.itens : [];
+                    const statusPagamento = getStatusPagamento(c);
                     return (
                       <tr
                         key={c.id}
-                        className={`border-b border-slate-200 ${i % 2 === 0 ? 'bg-white' : 'bg-slate-50/50'}`}
+                        className={`border-b border-slate-200 break-inside-avoid ${i % 2 === 0 ? 'bg-white' : 'bg-slate-50/50'}`}
                       >
-                        <td className="p-2.5 font-mono font-bold text-slate-800 whitespace-nowrap">
+                        <td className="p-2 font-mono font-bold text-slate-800 whitespace-nowrap align-top">
                           {c.codigoPedido || `#${c.id.toString().padStart(4, '0')}`}
                         </td>
-                        <td className="p-2.5 font-bold text-slate-950 uppercase">
+                        <td className="p-2 font-bold text-slate-950 uppercase align-top">
                           {c.estudante}
                         </td>
-                        <td className="p-2.5 text-slate-700 text-xs">
-                          {itensTexto || 'Sem itens'}
-                        </td>
-                        <td className="p-2.5 font-bold text-slate-900 text-right whitespace-nowrap">
-                          {formatarMoeda(totalNum)}
-                          {(c.formaPagamento || '').toLowerCase() === 'dinheiro' ? (
-                            <span className="text-[10px] font-bold text-emerald-800 block">
-                              Dinheiro • Valor já recebido
-                            </span>
+                        <td className="p-2 text-slate-800 text-xs align-top">
+                          {itens.length > 0 ? (
+                            <ul className="space-y-0.5 leading-snug list-none m-0 p-0">
+                              {itens.map((it, idx) => (
+                                <li key={it.id ?? `${c.id}-${idx}`}>
+                                  <span className="font-bold text-slate-950">{it.quantidade}x</span> {it.nome}
+                                </li>
+                              ))}
+                            </ul>
                           ) : (
-                            <span className="text-[10px] font-semibold text-slate-600 block">
-                              PIX • {c.status === 'pago' || c.status === 'entregue' ? 'Pago' : 'Pendente'}
-                            </span>
+                            <span className="text-slate-400 italic">Sem itens</span>
                           )}
                         </td>
-                        <td className="p-2.5 border-l border-slate-200">
+                        <td className="p-2 text-center whitespace-nowrap align-top">
+                          <span
+                            className={`inline-block px-1.5 py-0.5 rounded border text-[10px] font-bold tracking-tight ${statusPagamento.className}`}
+                          >
+                            {statusPagamento.label}
+                          </span>
+                        </td>
+                        <td className="p-2 border-l border-slate-200 align-bottom">
                           <div className="h-4 border-b border-dotted border-slate-400 w-full mt-2"></div>
                         </td>
                       </tr>
@@ -227,13 +259,9 @@ export const ComandasPrintModal: React.FC<ComandasPrintModalProps> = ({
                 </tbody>
                 <tfoot>
                   <tr className="bg-slate-100/90 font-bold text-xs border-t border-slate-300">
-                    <td colSpan={3} className="p-2.5 text-right uppercase text-[10px] text-slate-600 font-bold">
-                      Total da Turma ({listaComandas.length} comanda(s)):
+                    <td colSpan={5} className="p-2 text-right uppercase text-[10px] text-slate-700 font-bold">
+                      Total da Turma: <strong className="text-slate-950">{listaComandas.length} comanda(s)</strong>
                     </td>
-                    <td className="p-2.5 text-right font-black text-slate-950">
-                      {formatarMoeda(totalGeral)}
-                    </td>
-                    <td></td>
                   </tr>
                 </tfoot>
               </table>
@@ -241,6 +269,7 @@ export const ComandasPrintModal: React.FC<ComandasPrintModalProps> = ({
           </div>
         ))}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

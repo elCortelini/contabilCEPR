@@ -153,7 +153,7 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-screen bg-slate-100 overflow-hidden text-slate-800">
+    <div className="flex h-screen bg-slate-100 overflow-hidden text-slate-800 print:block print:h-auto print:overflow-visible">
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed top-4 right-4 z-50 bg-white border border-emerald-500 text-emerald-800 px-4 py-3 rounded-xl shadow-xl text-xs font-semibold flex items-center gap-2 animate-bounce">
@@ -172,7 +172,7 @@ export default function App() {
       />
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden print:block print:h-auto print:overflow-visible">
         <Navbar 
           activeTab={activeTab} 
           onReimport={handleReimport} 
@@ -180,7 +180,7 @@ export default function App() {
           onToggleSidebar={() => setMobileSidebarOpen((prev) => !prev)}
         />
 
-        <main className="flex-1 overflow-y-auto">
+        <main className="flex-1 overflow-y-auto print:block print:h-auto print:overflow-visible">
           {activeTab === 'dashboard' && <Dashboard />}
           {activeTab === 'natal' && <NatalLuz />}
           {activeTab === 'carteiras' && <Carteiras />}
