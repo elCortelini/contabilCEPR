@@ -945,6 +945,113 @@ router.get('/public/natal/pedidos/:identificador', (req, res) => {
 // MÓDULO NATAL LUZ - GESTÃO ESCOLAR
 // ==========================================
 
+const NATAL_CANONICAL_POR_ID: Record<string, string> = {
+  hotdog: 'Cachorro-quente',
+  pastel: 'Pastel',
+  refri: 'Refrigerante',
+  agua: 'Água',
+  pipoca_doce: 'Pipoca doce',
+  pipoca_salgada: 'Pipoca salgada',
+  bolo: 'Bolo',
+};
+
+const NATAL_ALIAS_POR_NOME: Record<string, string> = {
+  'cachorro-quente': 'hotdog',
+  'cachorro quente': 'hotdog',
+  cachorroquente: 'hotdog',
+  hotdog: 'hotdog',
+  'hot dog': 'hotdog',
+  'hot-dog': 'hotdog',
+  pastel: 'pastel',
+  'pastel frito': 'pastel',
+  'pastel assado': 'pastel',
+  refrigerante: 'refri',
+  'refrigerante lata': 'refri',
+  refri: 'refri',
+  agua: 'agua',
+  'agua mineral': 'agua',
+  'agua com gas': 'agua',
+  'agua sem gas': 'agua',
+  'agua s/ gas': 'agua',
+  'agua c/ gas': 'agua',
+  'agua garrafa': 'agua',
+  'pipoca doce': 'pipoca_doce',
+  'pipoca salgada': 'pipoca_salgada',
+  pipoca: 'pipoca_salgada',
+  bolo: 'bolo',
+  'bolo caseiro': 'bolo',
+  'fatia de bolo': 'bolo',
+  'bolo fatia': 'bolo',
+};
+
+function normalizarItemNatalServer(item: { id?: string; nome?: string }) {
+  const idLimpo = String(item?.id || '').trim().toLowerCase();
+  if (idLimpo && NATAL_CANONICAL_POR_ID[idLimpo]) {
+    return { id: idLimpo, nome: NATAL_CANONICAL_POR_ID[idLimpo] };
+  }
+  const nomeLimpo = String(item?.nome || '').trim();
+  const nomeSemAcento = nomeLimpo
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ');
+  const idMapeado = NATAL_ALIAS_POR_NOME[nomeSemAcento];
+  if (idMapeado) {
+    return { id: idMapeado, nome: NATAL_CANONICAL_POR_ID[idMapeado] };
+  }
+  if (nomeSemAcento.includes('pipoca')) {
+    if (nomeSemAcento.includes('doce') || nomeSemAcento.includes('caramel')) {
+      return { id: 'pipoca_doce', nome: NATAL_CANONICAL_POR_ID.pipoca_doce };
+    }
+    if (nomeSemAcento.includes('salgad') || nomeSemAcento.includes('tradicional')) {
+      return { id: 'pipoca_salgada', nome: NATAL_CANONICAL_POR_ID.pipoca_salgada };
+    }
+  }
+  if (
+    nomeSemAcento.includes('cachorro') ||
+    nomeSemAcento.includes('hot dog') ||
+    nomeSemAcento.includes('hotdog') ||
+    nomeSemAcento.includes('hot-dog')
+  ) {
+    return { id: 'hotdog', nome: NATAL_CANONICAL_POR_ID.hotdog };
+  }
+  if (nomeSemAcento.startsWith('pastel ') || nomeSemAcento.includes('pastel')) {
+    return { id: 'pastel', nome: NATAL_CANONICAL_POR_ID.pastel };
+  }
+  if (nomeSemAcento.includes('refrigerante') || nomeSemAcento.startsWith('refri')) {
+    return { id: 'refri', nome: NATAL_CANONICAL_POR_ID.refri };
+  }
+  if (nomeSemAcento.startsWith('agua ') || nomeSemAcento.includes('agua')) {
+    return { id: 'agua', nome: NATAL_CANONICAL_POR_ID.agua };
+  }
+  if (nomeSemAcento.startsWith('bolo ') || nomeSemAcento.includes('bolo')) {
+    return { id: 'bolo', nome: NATAL_CANONICAL_POR_ID.bolo };
+  }
+  return { id: idLimpo || nomeSemAcento || 'item', nome: nomeLimpo || 'Item' };
+}
+
+function normalizarItensComandaServer(itens: any[]): any[] {
+  if (!Array.isArray(itens)) return [];
+  const mapa = new Map<string, any>();
+  for (const it of itens) {
+    if (!it || typeof it !== 'object') continue;
+    const norm = normalizarItemNatalServer(it);
+    const qtd = parseInt(String(it.quantidade), 10) || 0;
+    const unit = Number(it.valorUnitario) || 0;
+    const sub = Math.round(((parseFloat(String(it.subtotal ?? it.total ?? qtd * unit)) || 0) + Number.EPSILON) * 100) / 100;
+    const existente = mapa.get(norm.id);
+    if (existente) {
+      existente.quantidade += qtd;
+      const novoSub = Math.round(((Number(existente.subtotal) || 0) + sub + Number.EPSILON) * 100) / 100;
+      existente.subtotal = novoSub;
+      existente.total = novoSub;
+    } else {
+      mapa.set(norm.id, { ...it, id: norm.id, nome: norm.nome, quantidade: qtd, valorUnitario: unit, subtotal: sub, total: sub });
+    }
+  }
+  return Array.from(mapa.values());
+}
+
 // Listar todas as comandas (com suporte a busca por código, filtro de status e turma)
 router.get('/natal/comandas', (req, res) => {
   try {
@@ -975,7 +1082,7 @@ router.get('/natal/comandas', (req, res) => {
       ...c,
       codigoPedido: c.codigoPedido || `NL-${String(c.id).padStart(4, '0')}`,
       status: c.status || (c.ticketEntregue ? 'entregue' : 'pago'),
-      itens: JSON.parse(c.itensJson || '[]'),
+      itens: normalizarItensComandaServer(JSON.parse(c.itensJson || '[]')),
       ticketEntregue: Boolean(c.ticketEntregue)
     }));
     res.json(parsed);
@@ -1001,6 +1108,7 @@ router.post('/natal/comandas', (req, res) => {
       pixPayload
     } = req.body;
 
+    const itensNormalizados = normalizarItensComandaServer(itens || []);
     const agora = new Date().toISOString();
     const statusFinal = status || (formaPagamento === 'dinheiro' ? 'pago' : 'aguardando_comprovante');
 
@@ -1018,7 +1126,7 @@ router.post('/natal/comandas', (req, res) => {
       professor || '',
       responsavel || '',
       telefone || '',
-      JSON.stringify(itens || []),
+      JSON.stringify(itensNormalizados),
       parseFloat(total) || 0,
       formaPagamento || 'pix',
       statusFinal,
@@ -1044,7 +1152,7 @@ router.post('/natal/comandas', (req, res) => {
         professor,
         responsavel,
         telefone,
-        itens,
+        itens: itensNormalizados,
         total: parseFloat(total) || 0,
         formaPagamento,
         status: statusFinal,
@@ -1110,7 +1218,7 @@ router.put('/natal/comandas/:id', (req, res) => {
     const professorFinal = professor !== undefined ? professor : existente.professor;
     const responsavelFinal = responsavel !== undefined ? responsavel : existente.responsavel;
     const telefoneFinal = telefone !== undefined ? telefone : existente.telefone;
-    const itensJsonFinal = itens !== undefined ? JSON.stringify(itens || []) : existente.itensJson;
+    const itensJsonFinal = itens !== undefined ? JSON.stringify(normalizarItensComandaServer(itens || [])) : existente.itensJson;
     const totalFinal = total !== undefined ? (parseFloat(total) || 0) : existente.total;
     const pixPayloadFinal = pixPayload !== undefined ? pixPayload : existente.pixPayload;
 
@@ -1233,47 +1341,6 @@ router.get('/natal/resumo', (req, res) => {
     let pedidosPendentesConferencia = 0;
     let pedidosPagos = 0;
 
-    const canonicalPorId: Record<string, string> = {
-      hotdog: 'Cachorro-quente',
-      pastel: 'Pastel',
-      refri: 'Refrigerante',
-      agua: 'Água',
-      pipoca_doce: 'Pipoca doce',
-      pipoca_salgada: 'Pipoca salgada',
-      bolo: 'Bolo',
-    };
-    const aliasPorNome: Record<string, string> = {
-      'cachorro-quente': 'hotdog',
-      'cachorro quente': 'hotdog',
-      hotdog: 'hotdog',
-      pastel: 'pastel',
-      refrigerante: 'refri',
-      refri: 'refri',
-      agua: 'agua',
-      'agua mineral': 'agua',
-      'pipoca doce': 'pipoca_doce',
-      'pipoca salgada': 'pipoca_salgada',
-      bolo: 'bolo',
-      'bolo caseiro': 'bolo',
-    };
-    const normalizarItem = (item: { id?: string; nome?: string }) => {
-      const idLimpo = String(item?.id || '').trim().toLowerCase();
-      if (idLimpo && canonicalPorId[idLimpo]) {
-        return { id: idLimpo, nome: canonicalPorId[idLimpo] };
-      }
-      const nomeLimpo = String(item?.nome || '').trim();
-      const nomeSemAcento = nomeLimpo
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/\s+/g, ' ');
-      const idMapeado = aliasPorNome[nomeSemAcento];
-      if (idMapeado) {
-        return { id: idMapeado, nome: canonicalPorId[idMapeado] };
-      }
-      return { id: idLimpo || nomeSemAcento || 'item', nome: nomeLimpo || 'Item' };
-    };
-
     const produtosContagem: Record<string, { id: string; nome: string; quantidade: number; valorTotal: number }> = {};
 
     for (const c of comandas) {
@@ -1305,7 +1372,7 @@ router.get('/natal/resumo', (req, res) => {
         try {
           const itens = JSON.parse(c.itensJson || '[]');
           for (const item of itens) {
-            const prodNorm = normalizarItem(item);
+            const prodNorm = normalizarItemNatalServer(item);
             const qtd = parseInt(item.quantidade) || 0;
             const subtotal = parseFloat(item.subtotal || item.total) || 0;
             if (!produtosContagem[prodNorm.id]) {

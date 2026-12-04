@@ -65,16 +65,30 @@ export function normalizarProdutoNatal(item: { id?: string; nome?: string }): { 
   const aliasPorNome: Record<string, string> = {
     'cachorro-quente': 'hotdog',
     'cachorro quente': 'hotdog',
+    cachorroquente: 'hotdog',
     hotdog: 'hotdog',
+    'hot dog': 'hotdog',
+    'hot-dog': 'hotdog',
     pastel: 'pastel',
+    'pastel frito': 'pastel',
+    'pastel assado': 'pastel',
     refrigerante: 'refri',
+    'refrigerante lata': 'refri',
     refri: 'refri',
     agua: 'agua',
     'agua mineral': 'agua',
+    'agua com gas': 'agua',
+    'agua sem gas': 'agua',
+    'agua s/ gas': 'agua',
+    'agua c/ gas': 'agua',
+    'agua garrafa': 'agua',
     'pipoca doce': 'pipoca_doce',
     'pipoca salgada': 'pipoca_salgada',
+    pipoca: 'pipoca_salgada',
     bolo: 'bolo',
     'bolo caseiro': 'bolo',
+    'fatia de bolo': 'bolo',
+    'bolo fatia': 'bolo',
   };
 
   const idMapeado = aliasPorNome[nomeSemAcento];
@@ -82,10 +96,76 @@ export function normalizarProdutoNatal(item: { id?: string; nome?: string }): { 
     return { id: idMapeado, nome: canonicalPorId[idMapeado] };
   }
 
+  // Regras por padrão (ordem importa: pipoca doce/salgada antes de demais)
+  if (nomeSemAcento.includes('pipoca')) {
+    if (nomeSemAcento.includes('doce') || nomeSemAcento.includes('caramel')) {
+      return { id: 'pipoca_doce', nome: canonicalPorId.pipoca_doce };
+    }
+    if (nomeSemAcento.includes('salgad') || nomeSemAcento.includes('tradicional')) {
+      return { id: 'pipoca_salgada', nome: canonicalPorId.pipoca_salgada };
+    }
+  }
+  if (
+    nomeSemAcento.includes('cachorro') ||
+    nomeSemAcento.includes('hot dog') ||
+    nomeSemAcento.includes('hotdog') ||
+    nomeSemAcento.includes('hot-dog')
+  ) {
+    return { id: 'hotdog', nome: canonicalPorId.hotdog };
+  }
+  if (nomeSemAcento.startsWith('pastel ') || nomeSemAcento.includes('pastel')) {
+    return { id: 'pastel', nome: canonicalPorId.pastel };
+  }
+  if (nomeSemAcento.includes('refrigerante') || nomeSemAcento.startsWith('refri')) {
+    return { id: 'refri', nome: canonicalPorId.refri };
+  }
+  if (nomeSemAcento.startsWith('agua ') || nomeSemAcento.includes('agua')) {
+    return { id: 'agua', nome: canonicalPorId.agua };
+  }
+  if (nomeSemAcento.startsWith('bolo ') || nomeSemAcento.includes('bolo')) {
+    return { id: 'bolo', nome: canonicalPorId.bolo };
+  }
+
   return {
     id: idLimpo || nomeSemAcento || 'item',
     nome: nomeLimpo || 'Item',
   };
+}
+
+export function normalizarItensComanda(itens: any[]): any[] {
+  if (!Array.isArray(itens)) return [];
+
+  const mapa = new Map<string, any>();
+  for (const it of itens) {
+    if (!it || typeof it !== 'object') continue;
+    const norm = normalizarProdutoNatal(it);
+    const qtd = parseInt(String(it.quantidade), 10) || 0;
+    const unit = Number(it.valorUnitario) || 0;
+    const sub = arredondarMoeda(parseFloat(String(it.subtotal ?? it.total ?? qtd * unit)) || 0);
+
+    const existente = mapa.get(norm.id);
+    if (existente) {
+      existente.quantidade += qtd;
+      const novoSub = arredondarMoeda((Number(existente.subtotal) || 0) + sub);
+      existente.subtotal = novoSub;
+      existente.total = novoSub;
+      if (!existente.valorUnitario && unit > 0) {
+        existente.valorUnitario = unit;
+      }
+    } else {
+      mapa.set(norm.id, {
+        ...it,
+        id: norm.id,
+        nome: norm.nome,
+        quantidade: qtd,
+        valorUnitario: unit,
+        subtotal: sub,
+        total: sub,
+      });
+    }
+  }
+
+  return Array.from(mapa.values());
 }
 
 export function arredondarMoeda(valor: number): number {

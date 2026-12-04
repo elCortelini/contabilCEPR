@@ -64,7 +64,9 @@ import { FinanceiroNatalTab } from '../components/natal/FinanceiroNatalTab';
 import {
   MovimentacaoNatal,
   calcularBalanceteNatal,
+  getStatusEfetivoComanda,
   isComandaConfirmada,
+  normalizarItensComanda,
   normalizarProdutoNatal
 } from '../utils/natalFinanceiro';
 import { formatLocalDate } from '../utils/formatters';
@@ -319,9 +321,11 @@ export const NatalLuz: React.FC = () => {
     const totalVal = isObj ? (Number(cmdOuId.total) || 0) : totalGeral;
     const payloadPix = (isObj ? cmdOuId.pixPayload : pixPayloadStr) || '';
 
-    const listaItens: any[] = isObj 
-      ? (Array.isArray(cmdOuId.itens) ? cmdOuId.itens : []) 
-      : itensSelecionados;
+    const listaItens: any[] = normalizarItensComanda(
+      isObj
+        ? (Array.isArray(cmdOuId.itens) ? cmdOuId.itens : [])
+        : itensSelecionados
+    );
 
     const linhasItens = listaItens.length > 0
       ? listaItens.map((it: any) => {
@@ -842,42 +846,78 @@ export const NatalLuz: React.FC = () => {
   const turmasCalculadas = balanceteNatal.turmasCalculadas;
   const produtosCalculados = balanceteNatal.produtosCalculados;
 
-  // Lista consolidada de produção da Cozinha (usada nos cards e na impressão)
-  const itensProducaoCozinha = useMemo<ItemProducaoCozinha[]>(() => {
-    const listaApi = Array.isArray(resumoCozinha?.produtos) ? resumoCozinha.produtos : [];
-    const base: ItemProducaoCozinha[] = PRODUTOS_INICIAIS.map((prod) => {
-      const qtdTotal = listaApi
-        .filter((p: any) => (p.id || normalizarProdutoNatal(p).id) === prod.id)
-        .reduce((acc: number, p: any) => acc + (Number(p?.quantidade) || 0), 0);
-      return {
-        id: prod.id,
-        nome: prod.nome,
-        icone: prod.icone,
-        quantidade: qtdTotal,
-      };
+  // Estatísticas e lista consolidada de produção da Cozinha (fonte única: comandas carregadas, com fallback para resumoCozinha)
+  const { itensProducaoCozinha, resumoProducaoStats } = useMemo(() => {
+    const comandasProducao = comandas.filter((c) => {
+      const st = getStatusEfetivoComanda(c);
+      return st === 'pago' || st === 'entregue' || st === 'pendente_conferencia';
     });
+    const comandasAguardando = comandas.filter(
+      (c) => getStatusEfetivoComanda(c) === 'aguardando_comprovante'
+    ).length;
 
-    const extras: ItemProducaoCozinha[] = listaApi
-      .filter((p: any) => {
-        const idNorm = p.id || normalizarProdutoNatal(p).id;
-        return (
-          (Number(p?.quantidade) || 0) > 0 &&
-          !PRODUTOS_INICIAIS.some((prod) => prod.id === idNorm)
-        );
-      })
-      .map((extra: any) => {
-        const norm = normalizarProdutoNatal(extra);
-        return {
-          id: norm.id,
-          nome: norm.nome,
-          icone: '🍽️',
-          quantidade: Number(extra?.quantidade) || 0,
-          isExtra: true,
-        };
-      });
+    const mapaProd = new Map<string, { id: string; nome: string; quantidade: number }>();
 
-    return [...base, ...extras];
-  }, [resumoCozinha]);
+    if (comandas.length > 0) {
+      for (const c of comandasProducao) {
+        const itensNorm = normalizarItensComanda(Array.isArray(c.itens) ? c.itens : []);
+        for (const it of itensNorm) {
+          const prev = mapaProd.get(it.id);
+          const qtd = parseInt(String(it.quantidade), 10) || 0;
+          if (prev) {
+            prev.quantidade += qtd;
+          } else {
+            mapaProd.set(it.id, { id: it.id, nome: it.nome, quantidade: qtd });
+          }
+        }
+      }
+    } else {
+      const listaApi = Array.isArray(resumoCozinha?.produtos) ? resumoCozinha.produtos : [];
+      for (const p of listaApi) {
+        const norm = normalizarProdutoNatal(p);
+        const prev = mapaProd.get(norm.id);
+        const qtd = Number(p?.quantidade) || 0;
+        if (prev) {
+          prev.quantidade += qtd;
+        } else {
+          mapaProd.set(norm.id, { id: norm.id, nome: norm.nome, quantidade: qtd });
+        }
+      }
+    }
+
+    const base: ItemProducaoCozinha[] = PRODUTOS_INICIAIS.map((prod) => ({
+      id: prod.id,
+      nome: prod.nome,
+      icone: prod.icone,
+      quantidade: mapaProd.get(prod.id)?.quantidade || 0,
+    }));
+
+    const extras: ItemProducaoCozinha[] = Array.from(mapaProd.values())
+      .filter(
+        (p) => p.quantidade > 0 && !PRODUTOS_INICIAIS.some((prod) => prod.id === p.id)
+      )
+      .map((extra) => ({
+        id: extra.id,
+        nome: extra.nome,
+        icone: '🍽️',
+        quantidade: extra.quantidade,
+        isExtra: true,
+      }));
+
+    const ticketsEntreguesProd = comandasProducao.filter(
+      (c) => Boolean(c.ticketEntregue) || getStatusEfetivoComanda(c) === 'entregue'
+    ).length;
+
+    return {
+      itensProducaoCozinha: [...base, ...extras],
+      resumoProducaoStats: {
+        totalComandas: comandas.length > 0 ? comandasProducao.length : (resumoCozinha?.totalComandas ?? 0),
+        ticketsEntregues: comandas.length > 0 ? ticketsEntreguesProd : (resumoCozinha?.ticketsEntregues ?? 0),
+        ticketsPendentes: comandas.length > 0 ? (comandasProducao.length - ticketsEntreguesProd) : (resumoCozinha?.ticketsPendentes ?? 0),
+        aguardandoComprovante: comandasAguardando,
+      },
+    };
+  }, [comandas, resumoCozinha]);
 
   const totalProducaoCozinha = useMemo(
     () => itensProducaoCozinha.reduce((acc, item) => acc + item.quantidade, 0),
@@ -1005,7 +1045,7 @@ export const NatalLuz: React.FC = () => {
     ].join(';'));
 
     balanceteNatal.comandasConfirmadas.forEach((c) => {
-      const itens = Array.isArray(c.itens) ? c.itens : [];
+      const itens = normalizarItensComanda(Array.isArray(c.itens) ? c.itens : []);
       const itensTexto = itens.map((it: any) => `${it.quantidade}x ${it.nome}`).join(' | ');
       const qtdTotal = itens.reduce((acc: number, it: any) => acc + (parseInt(it.quantidade) || 0), 0);
       const dataStr = c.criadaEm ? new Date(c.criadaEm).toLocaleString('pt-BR') : '';
@@ -1719,7 +1759,7 @@ export const NatalLuz: React.FC = () => {
             ) : (
               <div className="space-y-3">
                 {comandasFiltradas.map((cmd) => {
-                  const itensArr = Array.isArray(cmd.itens) ? cmd.itens : [];
+                  const itensArr = normalizarItensComanda(Array.isArray(cmd.itens) ? cmd.itens : []);
                   const totalNum = parseFloat(cmd.total) || 0;
                   const isSelected = selectedIds.includes(Number(cmd.id));
                   const codigoExibicao = cmd.codigoPedido || `NL-${String(cmd.id).padStart(4, '0')}`;
@@ -2062,7 +2102,7 @@ export const NatalLuz: React.FC = () => {
             </div>
 
             {/* Card de Resumo de Produção */}
-            <div className="bg-gradient-to-r from-amber-950/40 via-slate-800/80 to-slate-900 border border-amber-500/30 rounded-2xl p-4 shadow-md flex items-center justify-between">
+            <div className="bg-gradient-to-r from-amber-950/40 via-slate-800/80 to-slate-900 border border-amber-500/30 rounded-2xl p-4 shadow-md flex items-center justify-between gap-3">
               <div>
                 <span className="text-[11px] font-bold text-amber-300 uppercase tracking-wider block">
                   Volume Total de Produção
@@ -2071,6 +2111,18 @@ export const NatalLuz: React.FC = () => {
                   {totalProducaoCozinha}{' '}
                   <span className="text-sm font-semibold text-amber-300">porções / itens no total</span>
                 </span>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-300">
+                  <span>
+                    <strong className="text-white">{resumoProducaoStats.totalComandas}</strong> comanda(s) contabilizada(s) •{' '}
+                    <strong className="text-emerald-300">{resumoProducaoStats.ticketsEntregues}</strong> ticket(s) entregue(s) •{' '}
+                    <strong className="text-amber-300">{resumoProducaoStats.ticketsPendentes}</strong> pendente(s) de retirada
+                  </span>
+                  {resumoProducaoStats.aguardandoComprovante > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-950/80 border border-amber-500/40 text-amber-200 text-[11px] font-bold">
+                      {resumoProducaoStats.aguardandoComprovante} aguardando comprovante (fora da soma)
+                    </span>
+                  )}
+                </div>
               </div>
               <span className="text-3xl sm:text-4xl">👨‍🍳</span>
             </div>
@@ -2578,7 +2630,7 @@ export const NatalLuz: React.FC = () => {
       {modalImpressaoCozinha && (
         <CozinhaPrintModal
           itens={itensProducaoCozinha}
-          totalComandas={resumoCozinha?.totalComandas ?? comandas.length}
+          totalComandas={resumoProducaoStats.totalComandas}
           onClose={() => setModalImpressaoCozinha(false)}
         />
       )}

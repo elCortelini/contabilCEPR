@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Printer } from 'lucide-react';
+import { normalizarItensComanda } from '../../utils/natalFinanceiro';
 
 interface ItemComanda {
   id?: string;
@@ -217,7 +218,7 @@ export const ComandasPrintModal: React.FC<ComandasPrintModalProps> = ({
                 </thead>
                 <tbody>
                   {listaComandas.map((c, i) => {
-                    const itens = Array.isArray(c.itens) ? c.itens : [];
+                    const itens = normalizarItensComanda(Array.isArray(c.itens) ? c.itens : []);
                     const statusPagamento = getStatusPagamento(c);
                     return (
                       <tr

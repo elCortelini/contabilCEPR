@@ -1,7 +1,7 @@
 import initialData from '../../dados_financeiros_completos.json';
 import { firebaseApi } from './firebaseApi';
 import { MOCK_COMANDAS_NATAL } from '../data/mockComandasNatal';
-import { normalizarProdutoNatal } from '../utils/natalFinanceiro';
+import { normalizarProdutoNatal, normalizarItensComanda } from '../utils/natalFinanceiro';
 
 const IS_STATIC = typeof window !== 'undefined' && !window.location.host.includes('localhost:3000') && !window.location.host.includes('localhost:5000');
 
@@ -1185,14 +1185,20 @@ export const api = {
   // ==========================================
 
   async getNatalComandas() {
+    const normalizarLista = (lista: any[]) =>
+      (lista || []).map((c: any) => ({
+        ...c,
+        itens: Array.isArray(c?.itens) ? normalizarItensComanda(c.itens) : [],
+      }));
+
     if (firebaseApi.isConfigured()) {
       const docs = await firebaseApi.getCollection('comandas_natal');
-      return (docs as any[]).sort((a, b) => (b.id || 0) - (a.id || 0));
+      return normalizarLista((docs as any[]).sort((a, b) => (b.id || 0) - (a.id || 0)));
     }
     if (!IS_STATIC) {
       try {
         const res = await fetch('/api/natal/comandas');
-        if (res.ok) return await res.json();
+        if (res.ok) return normalizarLista(await res.json());
       } catch (e) {
         console.warn('Fallback para armazenamento local em comandas natal:', e);
       }
@@ -1200,9 +1206,9 @@ export const api = {
     const stored = getStorage('comandas_natal', null);
     if (!stored || stored.length === 0) {
       setStorage('comandas_natal', MOCK_COMANDAS_NATAL);
-      return MOCK_COMANDAS_NATAL;
+      return normalizarLista(MOCK_COMANDAS_NATAL);
     }
-    return stored;
+    return normalizarLista(stored);
   },
 
   async createNatalComanda(comanda: any) {
@@ -1211,6 +1217,7 @@ export const api = {
     const statusFinal = comanda.status || (comanda.formaPagamento === 'dinheiro' ? 'pago' : 'aguardando_comprovante');
     const payload = {
       ...comanda,
+      itens: normalizarItensComanda(comanda.itens || []),
       id,
       codigoPedido,
       status: statusFinal,
@@ -1366,6 +1373,8 @@ export const api = {
           updatePayload[campo] = Number(dados[campo]) || 0;
         } else if (campo === 'formaPagamento') {
           updatePayload[campo] = String(dados[campo]).toLowerCase();
+        } else if (campo === 'itens') {
+          updatePayload[campo] = normalizarItensComanda(dados[campo]);
         } else {
           updatePayload[campo] = dados[campo];
         }
@@ -1461,6 +1470,10 @@ export const api = {
     let totalDinheiro = 0;
     let ticketsEntregues = 0;
     let ticketsPendentes = 0;
+    let pedidosAguardandoComprovante = 0;
+    let pedidosPendentesConferencia = 0;
+    let pedidosPagos = 0;
+    let pedidosRecusados = 0;
 
     const produtosContagem: Record<string, { id: string; nome: string; quantidade: number; valorTotal: number }> = {};
 
@@ -1468,7 +1481,14 @@ export const api = {
       const status = c.status || (c.ticketEntregue ? 'entregue' : 'pago');
       const val = parseFloat(c.total) || 0;
 
-      if (status === 'pago' || status === 'entregue') {
+      if (status === 'aguardando_comprovante') {
+        pedidosAguardandoComprovante++;
+      } else if (status === 'pendente_conferencia') {
+        pedidosPendentesConferencia++;
+      } else if (status === 'recusado') {
+        pedidosRecusados++;
+      } else if (status === 'pago' || status === 'entregue') {
+        pedidosPagos++;
         faturamentoTotal += val;
         if (c.formaPagamento === 'dinheiro') {
           totalDinheiro += val;
@@ -1479,7 +1499,7 @@ export const api = {
 
       if (c.ticketEntregue || status === 'entregue') {
         ticketsEntregues++;
-      } else {
+      } else if (status !== 'recusado') {
         ticketsPendentes++;
       }
 
@@ -1505,6 +1525,10 @@ export const api = {
       totalDinheiro,
       ticketsEntregues,
       ticketsPendentes,
+      pedidosAguardandoComprovante,
+      pedidosPendentesConferencia,
+      pedidosPagos,
+      pedidosRecusados,
       produtos: Object.values(produtosContagem)
     };
   },
