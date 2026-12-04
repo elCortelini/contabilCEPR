@@ -58,6 +58,7 @@ import {
   formatCodigoPixTxid
 } from '../utils/pix';
 import { ComandasPrintModal } from '../components/natal/ComandasPrintModal';
+import { CozinhaPrintModal, ItemProducaoCozinha } from '../components/natal/CozinhaPrintModal';
 import { BalancetePrintModal } from '../components/natal/BalancetePrintModal';
 import { FinanceiroNatalTab } from '../components/natal/FinanceiroNatalTab';
 import {
@@ -108,6 +109,7 @@ export const NatalLuz: React.FC = () => {
 
   // Modais de Impressão
   const [modalImpressaoComandas, setModalImpressaoComandas] = useState(false);
+  const [modalImpressaoCozinha, setModalImpressaoCozinha] = useState(false);
   const [turmaImpressaoLote, setTurmaImpressaoLote] = useState<string>('todas');
   const [modalBalancete, setModalBalancete] = useState(false);
 
@@ -840,6 +842,48 @@ export const NatalLuz: React.FC = () => {
   const turmasCalculadas = balanceteNatal.turmasCalculadas;
   const produtosCalculados = balanceteNatal.produtosCalculados;
 
+  // Lista consolidada de produção da Cozinha (usada nos cards e na impressão)
+  const itensProducaoCozinha = useMemo<ItemProducaoCozinha[]>(() => {
+    const listaApi = Array.isArray(resumoCozinha?.produtos) ? resumoCozinha.produtos : [];
+    const base: ItemProducaoCozinha[] = PRODUTOS_INICIAIS.map((prod) => {
+      const qtdTotal = listaApi
+        .filter((p: any) => (p.id || normalizarProdutoNatal(p).id) === prod.id)
+        .reduce((acc: number, p: any) => acc + (Number(p?.quantidade) || 0), 0);
+      return {
+        id: prod.id,
+        nome: prod.nome,
+        icone: prod.icone,
+        quantidade: qtdTotal,
+      };
+    });
+
+    const extras: ItemProducaoCozinha[] = listaApi
+      .filter((p: any) => {
+        const idNorm = p.id || normalizarProdutoNatal(p).id;
+        return (
+          (Number(p?.quantidade) || 0) > 0 &&
+          !PRODUTOS_INICIAIS.some((prod) => prod.id === idNorm)
+        );
+      })
+      .map((extra: any) => {
+        const norm = normalizarProdutoNatal(extra);
+        return {
+          id: norm.id,
+          nome: norm.nome,
+          icone: '🍽️',
+          quantidade: Number(extra?.quantidade) || 0,
+          isExtra: true,
+        };
+      });
+
+    return [...base, ...extras];
+  }, [resumoCozinha]);
+
+  const totalProducaoCozinha = useMemo(
+    () => itensProducaoCozinha.reduce((acc, item) => acc + item.quantidade, 0),
+    [itensProducaoCozinha]
+  );
+
   // Filtragem de comandas confirmadas na aba Arrecadação
   const comandasArrecadacaoFiltradas = useMemo(() => {
     return comandas.filter((c) => {
@@ -998,7 +1042,7 @@ export const NatalLuz: React.FC = () => {
   return (
     <div className="min-h-full bg-slate-900 text-slate-100 pb-28 md:pb-12">
       {/* Conteúdo da Página (Ocultado em Impressão para gerar exclusivamente o Relatório) */}
-      <div className={modalImpressaoComandas || modalBalancete ? 'no-print print:hidden' : ''}>
+      <div className={modalImpressaoComandas || modalBalancete || modalImpressaoCozinha ? 'no-print print:hidden' : ''}>
         {/* Banner Superior Natal Luz */}
       <div className="relative overflow-hidden bg-gradient-to-r from-red-800 via-emerald-900 to-red-950 border-b border-amber-500/30 px-4 py-5 sm:px-6 shadow-xl">
         <div className="absolute top-0 right-0 -mr-10 -mt-10 w-40 h-40 bg-amber-400/10 rounded-full blur-2xl pointer-events-none" />
@@ -1994,15 +2038,25 @@ export const NatalLuz: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
                 <button
                   type="button"
                   onClick={carregarDados}
-                  className="px-3 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-bold transition flex items-center gap-1.5"
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
                   title="Atualizar dados de produção"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>Atualizar</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setModalImpressaoCozinha(true)}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-green-500 hover:from-emerald-500 hover:to-green-400 text-white text-xs font-black tracking-wide flex items-center justify-center gap-2 shadow-xl shadow-emerald-950 border border-emerald-400/50 transition active:scale-95 cursor-pointer"
+                  title="Gerar ordem de produção da cozinha para impressão ou PDF"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>Imprimir Produção</span>
                 </button>
               </div>
             </div>
@@ -2014,10 +2068,7 @@ export const NatalLuz: React.FC = () => {
                   Volume Total de Produção
                 </span>
                 <span className="text-2xl sm:text-3xl font-black text-white mt-0.5 block">
-                  {(resumoCozinha?.produtos || []).reduce(
-                    (acc: number, p: any) => acc + (Number(p?.quantidade) || 0),
-                    0
-                  )}{' '}
+                  {totalProducaoCozinha}{' '}
                   <span className="text-sm font-semibold text-amber-300">porções / itens no total</span>
                 </span>
               </div>
@@ -2026,82 +2077,35 @@ export const NatalLuz: React.FC = () => {
 
             {/* Cards de Preparo da Cozinha (Sem Valores Financeiros) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {PRODUTOS_INICIAIS.map((prod) => {
-                const qtdTotal = (resumoCozinha?.produtos || [])
-                  .filter((p: any) => (p.id || normalizarProdutoNatal(p).id) === prod.id)
-                  .reduce((acc: number, p: any) => acc + (Number(p?.quantidade) || 0), 0);
-
-                return (
-                  <div
-                    key={prod.id}
-                    className="p-4 bg-slate-800/90 border border-slate-700/80 rounded-2xl shadow-md flex items-center justify-between gap-3 hover:border-amber-500/50 transition"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="text-3xl p-2 rounded-xl bg-slate-900 border border-slate-700/60">
-                        {prod.icone}
-                      </span>
-                      <div>
-                        <h4 className="font-extrabold text-white text-base">
-                          {prod.nome}
-                        </h4>
-                        <span className="text-[11px] text-slate-400 font-medium">
-                          Item do cardápio festivo
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="text-right bg-slate-900/80 border border-slate-700/60 px-3.5 py-2 rounded-xl">
-                      <span className="text-2xl font-black text-amber-400 block font-mono">
-                        {qtdTotal}
-                      </span>
-                      <span className="text-[10px] uppercase font-bold text-slate-400">
-                        unidades
+              {itensProducaoCozinha.map((prod, idx) => (
+                <div
+                  key={`${prod.id}-${idx}`}
+                  className="p-4 bg-slate-800/90 border border-slate-700/80 rounded-2xl shadow-md flex items-center justify-between gap-3 hover:border-amber-500/50 transition"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="text-3xl p-2 rounded-xl bg-slate-900 border border-slate-700/60">
+                      {prod.icone || '🍽️'}
+                    </span>
+                    <div>
+                      <h4 className="font-extrabold text-white text-base">
+                        {prod.nome}
+                      </h4>
+                      <span className="text-[11px] text-slate-400 font-medium">
+                        {prod.isExtra ? 'Item adicional' : 'Item do cardápio festivo'}
                       </span>
                     </div>
                   </div>
-                );
-              })}
 
-              {(resumoCozinha?.produtos || [])
-                .filter((p: any) => {
-                  const idNorm = p.id || normalizarProdutoNatal(p).id;
-                  return (
-                    (Number(p?.quantidade) || 0) > 0 &&
-                    !PRODUTOS_INICIAIS.some((prod) => prod.id === idNorm)
-                  );
-                })
-                .map((extra: any, idx: number) => {
-                  const norm = normalizarProdutoNatal(extra);
-                  return (
-                    <div
-                      key={`${norm.id}-${idx}`}
-                      className="p-4 bg-slate-800/90 border border-slate-700/80 rounded-2xl shadow-md flex items-center justify-between gap-3 hover:border-amber-500/50 transition"
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className="text-3xl p-2 rounded-xl bg-slate-900 border border-slate-700/60">
-                          🍽️
-                        </span>
-                        <div>
-                          <h4 className="font-extrabold text-white text-base">
-                            {norm.nome}
-                          </h4>
-                          <span className="text-[11px] text-slate-400 font-medium">
-                            Item adicional
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="text-right bg-slate-900/80 border border-slate-700/60 px-3.5 py-2 rounded-xl">
-                        <span className="text-2xl font-black text-amber-400 block font-mono">
-                          {Number(extra?.quantidade) || 0}
-                        </span>
-                        <span className="text-[10px] uppercase font-bold text-slate-400">
-                          unidades
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
+                  <div className="text-right bg-slate-900/80 border border-slate-700/60 px-3.5 py-2 rounded-xl">
+                    <span className="text-2xl font-black text-amber-400 block font-mono">
+                      {prod.quantidade}
+                    </span>
+                    <span className="text-[10px] uppercase font-bold text-slate-400">
+                      unidades
+                    </span>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         )}
@@ -2565,6 +2569,17 @@ export const NatalLuz: React.FC = () => {
           turmaFiltro={turmaImpressaoLote}
           onClose={() => setModalImpressaoComandas(false)}
           onConfirmPrint={handleConfirmarImpressao}
+        />
+      )}
+
+      {/* ============================================================== */}
+      {/* MODAL DE IMPRESSÃO DA COZINHA (ORDEM DE PRODUÇÃO)             */}
+      {/* ============================================================== */}
+      {modalImpressaoCozinha && (
+        <CozinhaPrintModal
+          itens={itensProducaoCozinha}
+          totalComandas={resumoCozinha?.totalComandas ?? comandas.length}
+          onClose={() => setModalImpressaoCozinha(false)}
         />
       )}
 
