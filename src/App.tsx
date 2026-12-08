@@ -8,6 +8,7 @@ import { Saidas } from './pages/Saidas';
 import { Fornecedores } from './pages/Fornecedores';
 import { Produtos } from './pages/Produtos';
 import { Relatorios } from './pages/Relatorios';
+import { Atas } from './pages/Atas';
 import { Usuarios } from './pages/Usuarios';
 import { Alunos } from './pages/Alunos';
 import { Categorias } from './pages/Categorias';
@@ -191,6 +192,7 @@ export default function App() {
           {activeTab === 'fornecedores' && <Fornecedores />}
           {activeTab === 'produtos' && <Produtos />}
           {activeTab === 'relatorios' && <Relatorios />}
+          {activeTab === 'atas' && <Atas />}
           {activeTab === 'firebase' && <FirebaseConfig />}
           {activeTab === 'backup' && <BackupCenter />}
           {activeTab === 'usuarios' && <Usuarios currentUser={currentUser} />}

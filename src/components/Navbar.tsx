@@ -18,6 +18,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activeTab, onReimport, isReimpor
     fornecedores: 'Fornecedores & Contas a Pagar',
     produtos: 'Produtos, Estoque & Margem de Lucro',
     relatorios: 'Relatórios Consolidados & Exportação CSV',
+    atas: 'Atas Mensais da APP (.docx)',
     alunos: 'Alunos & Mensalidades',
     categorias: 'Categorias Contábeis',
     firebase: 'Banco Online Firebase',
