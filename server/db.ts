@@ -189,7 +189,17 @@ export function initDb() {
       formaOriginalComanda TEXT,
       observacoes TEXT,
       comprovante TEXT,
+      repasseStatus TEXT,
+      repasseData TEXT,
+      repasseEntradaGeralId TEXT,
+      loteImportacao TEXT,
       criadaEm TEXT,
+      atualizadaEm TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS fechamentos_eventos (
+      eventoId TEXT PRIMARY KEY,
+      dadosJson TEXT NOT NULL,
       atualizadaEm TEXT
     );
   `);
@@ -244,6 +254,26 @@ export function initDb() {
     }
   } catch (e) {
     console.error("Erro ao verificar colunas da tabela comandas_natal:", e);
+  }
+
+  // Safely add columns to movimentacoes_natal if missing in existing database
+  try {
+    const movInfo = db.prepare("PRAGMA table_info(movimentacoes_natal)").all() as any[];
+    const movCols = movInfo.map(c => c.name);
+    if (!movCols.includes('repasseStatus')) {
+      db.exec("ALTER TABLE movimentacoes_natal ADD COLUMN repasseStatus TEXT");
+    }
+    if (!movCols.includes('repasseData')) {
+      db.exec("ALTER TABLE movimentacoes_natal ADD COLUMN repasseData TEXT");
+    }
+    if (!movCols.includes('repasseEntradaGeralId')) {
+      db.exec("ALTER TABLE movimentacoes_natal ADD COLUMN repasseEntradaGeralId TEXT");
+    }
+    if (!movCols.includes('loteImportacao')) {
+      db.exec("ALTER TABLE movimentacoes_natal ADD COLUMN loteImportacao TEXT");
+    }
+  } catch (e) {
+    console.error("Erro ao verificar colunas da tabela movimentacoes_natal:", e);
   }
 }
 

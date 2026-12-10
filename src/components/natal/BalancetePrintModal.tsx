@@ -1,15 +1,17 @@
 import React from 'react';
 import { Printer, FileSpreadsheet } from 'lucide-react';
-import { BalanceteNatalCalculado } from '../../utils/natalFinanceiro';
+import { BalanceteNatalCalculado, FechamentoEvento } from '../../utils/natalFinanceiro';
 import { formatLocalDate } from '../../utils/formatters';
 
 interface BalancetePrintModalProps {
   balancete: BalanceteNatalCalculado;
+  fechamento?: FechamentoEvento | null;
   onClose: () => void;
 }
 
 export const BalancetePrintModal: React.FC<BalancetePrintModalProps> = ({
   balancete,
+  fechamento,
   onClose,
 }) => {
   const formatarMoeda = (val: number) => {
@@ -110,6 +112,11 @@ export const BalancetePrintModal: React.FC<BalancetePrintModalProps> = ({
             <span className="font-bold block text-slate-800">Emissão: {dataEmissao}</span>
             <span>Comandas Confirmadas: {comandasConfirmadas.length}</span>
             <span className="block">Lançamentos Financeiros: {despesas.length + receitasExtras.length + devolucoes.length}</span>
+            {fechamento?.fechado && (
+              <span className="inline-block mt-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-black text-[10px] border border-emerald-400">
+                EVENTO FECHADO ({formatLocalDate(fechamento.dataFechamento)})
+              </span>
+            )}
           </div>
         </div>
 
@@ -247,9 +254,18 @@ export const BalancetePrintModal: React.FC<BalancetePrintModalProps> = ({
             </thead>
             <tbody>
               <tr className="border-b border-slate-200">
-                <td className="py-1.5 px-2.5 font-bold text-emerald-900">Conta Bancária APP (PIX)</td>
+                <td className="py-1.5 px-2.5 font-bold text-emerald-900">
+                  Conta Bancária APP (PIX)
+                  {balancete.receitasExtrasMaquininhaTransferida > 0 && (
+                    <span className="block text-[10px] font-normal text-emerald-700">
+                      (+ Maq. transferida: {formatarMoeda(balancete.receitasExtrasMaquininhaTransferida)})
+                    </span>
+                  )}
+                </td>
                 <td className="py-1.5 px-2.5 text-right font-mono">{formatarMoeda(receitaComandasPix)}</td>
-                <td className="py-1.5 px-2.5 text-right font-mono">{formatarMoeda(receitasExtrasPix)}</td>
+                <td className="py-1.5 px-2.5 text-right font-mono">
+                  {formatarMoeda(receitasExtrasPix + balancete.receitasExtrasMaquininhaTransferida)}
+                </td>
                 <td className="py-1.5 px-2.5 text-right font-mono text-rose-800">
                   - {formatarMoeda(despesasPagasPix)}
                 </td>
@@ -272,10 +288,22 @@ export const BalancetePrintModal: React.FC<BalancetePrintModalProps> = ({
                   {formatarMoeda(saldoCaixaFisicoDinheiro)}
                 </td>
               </tr>
+              {balancete.saldoMaquininhaPendente > 0 && (
+                <tr className="border-b border-slate-200 bg-sky-50/60">
+                  <td className="py-1.5 px-2.5 font-bold text-sky-900">Maquininha (Outra Conta — A Transferir)</td>
+                  <td className="py-1.5 px-2.5 text-right font-mono text-slate-400">R$ 0,00</td>
+                  <td className="py-1.5 px-2.5 text-right font-mono">{formatarMoeda(balancete.saldoMaquininhaPendente)}</td>
+                  <td className="py-1.5 px-2.5 text-right font-mono text-slate-400">R$ 0,00</td>
+                  <td className="py-1.5 px-2.5 text-right font-mono text-slate-400">R$ 0,00</td>
+                  <td className="py-1.5 px-2.5 text-right font-mono font-black text-sky-900">
+                    {formatarMoeda(balancete.saldoMaquininhaPendente)}
+                  </td>
+                </tr>
+              )}
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-slate-900 bg-slate-50 font-black">
-                <td className="py-1.5 px-2.5">Total Realizado em Caixa</td>
+                <td className="py-1.5 px-2.5">Total Consolidado (Com Repasses)</td>
                 <td className="py-1.5 px-2.5 text-right font-mono">
                   {formatarMoeda(balancete.receitaComandasTotal)}
                 </td>
@@ -289,13 +317,26 @@ export const BalancetePrintModal: React.FC<BalancetePrintModalProps> = ({
                   - {formatarMoeda(totalDevolucoes)}
                 </td>
                 <td className="py-1.5 px-2.5 text-right font-mono text-slate-950">
-                  {formatarMoeda(saldoEmCaixaRealizado)}
+                  {formatarMoeda(balancete.saldoTotalComRepasses)}
                 </td>
               </tr>
+              {balancete.saldoMaquininhaPendente > 0 && (
+                <tr className="border-t border-slate-300 bg-emerald-50/70 font-bold text-emerald-950">
+                  <td colSpan={5} className="py-1.5 px-2.5">
+                    Já Realizado nas Contas APP hoje (sem Maquininha pendente)
+                  </td>
+                  <td className="py-1.5 px-2.5 text-right font-mono font-black">
+                    {formatarMoeda(saldoEmCaixaRealizado)}
+                  </td>
+                </tr>
+              )}
             </tfoot>
           </table>
           <p className="text-[10px] text-slate-600 mt-1.5">
-            * Nota contábil: devoluções de tickets (mesmo de compras originalmente feitas no PIX) são pagas em espécie pelo Caixa Físico. Saldo realizado ({formatarMoeda(saldoEmCaixaRealizado)}) menos contas a pagar ({formatarMoeda(totalDespesasPendentes)}) = Lucro Líquido ({formatarMoeda(lucroLiquidoCompetencia)}).
+            * Nota contábil: devoluções de tickets (mesmo de compras originalmente feitas no PIX) são pagas em espécie pelo Caixa Físico.{' '}
+            {balancete.saldoMaquininhaPendente > 0
+              ? `Realizado nas contas APP (${formatarMoeda(saldoEmCaixaRealizado)}) + Maquininha a transferir (${formatarMoeda(balancete.saldoMaquininhaPendente)}) - contas a pagar (${formatarMoeda(totalDespesasPendentes)}) = Lucro Líquido (${formatarMoeda(lucroLiquidoCompetencia)}).`
+              : `Saldo realizado (${formatarMoeda(saldoEmCaixaRealizado)}) menos contas a pagar (${formatarMoeda(totalDespesasPendentes)}) = Lucro Líquido (${formatarMoeda(lucroLiquidoCompetencia)}).`}
           </p>
         </div>
 

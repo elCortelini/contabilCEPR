@@ -100,6 +100,9 @@ function juntarListaPtBr(itens: string[]): string {
 export function isSaidaCantina(saida: any): boolean {
   const categoriaNome = String(saida?.categoriaNome || '').toLowerCase();
   const descricao = String(saida?.descricao || '');
+  if (saida?.eventoOrigem || /\bnatal\s*luz\b|\bfechamento\s+de\s+evento\b/i.test(descricao)) {
+    return false;
+  }
   return categoriaNome.includes('cantina') || CANTINA_REGEX.test(descricao);
 }
 

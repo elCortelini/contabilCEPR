@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { initDb } from '../server/db.js';
 import db from '../server/db.js';
-import { calcularBalanceteNatal } from '../src/utils/natalFinanceiro.js';
+import {
+  LANCAMENTOS_BALANCETE_NATAL_2026,
+  calcularBalanceteNatal
+} from '../src/utils/natalFinanceiro.js';
+import { isSaidaCantina } from '../src/utils/ataGenerator.js';
 
 console.log('🧪 Iniciando testes de integridade e cálculos do Contábil CEPR...');
 
@@ -249,6 +253,120 @@ try {
   assert.strictEqual(balanceteTeste.lucroLiquidoCompetencia, 95, '110 - 15 pendente = 95');
   assert.strictEqual(balanceteTeste.devolucoesPorComandaId['1'], 20);
   console.log('✅ Motor contábil calcularBalanceteNatal validado com todas as invariantes.');
+
+  // Teste com o lote oficial Natal Luz (15 lançamentos: 4 receitas + 11 saídas PIX) + 2 saídas já lançadas em Dinheiro + R$ 2.997,00 em comandas do app
+  assert.strictEqual(LANCAMENTOS_BALANCETE_NATAL_2026.length, 15, 'Lote deve conter 4 receitas extras + 11 saídas PIX');
+  const movsJaLancadasEmDinheiro = [
+    {
+      id: 901,
+      tipo: 'despesa' as const,
+      descricao: 'Natal Luz - Mercado cachorro-quente/bolos',
+      categoria: 'Alimentos / Insumos',
+      valor: 402.44,
+      data: '2026-12-03',
+      formaPagamento: 'dinheiro' as const,
+      status: 'pago' as const
+    },
+    {
+      id: 902,
+      tipo: 'despesa' as const,
+      descricao: 'Natal Luz - Pães',
+      categoria: 'Alimentos / Insumos',
+      valor: 400.0,
+      data: '2026-12-05',
+      formaPagamento: 'dinheiro' as const,
+      status: 'pago' as const
+    }
+  ];
+  const movsLoteComId = [
+    ...movsJaLancadasEmDinheiro,
+    ...LANCAMENTOS_BALANCETE_NATAL_2026.map((m, idx) => ({ ...m, id: 1000 + idx }))
+  ];
+  const comandasSimuladas1 = [
+    { id: 1, estudante: 'Aluno PIX', turma: '101', total: 2000, formaPagamento: 'pix', status: 'pago', itens: [] },
+    { id: 2, estudante: 'Aluno Dinheiro', turma: '101', total: 997, formaPagamento: 'dinheiro', status: 'entregue', itens: [] }
+  ];
+  const balLote1 = calcularBalanceteNatal(comandasSimuladas1, movsLoteComId);
+  assert.strictEqual(balLote1.receitaBrutaTotal, 15144.58, 'Receita bruta deve fechar em R$ 15.144,58');
+  assert.strictEqual(balLote1.despesasPagasPix, 6690.98, '11 saídas PIX devem somar R$ 6.690,98');
+  assert.strictEqual(balLote1.despesasPagasDinheiro, 802.44, '2 saídas em dinheiro já lançadas devem somar R$ 802,44');
+  assert.strictEqual(balLote1.totalDespesas, 7493.42, 'Despesas totais devem fechar em R$ 7.493,42');
+  assert.strictEqual(balLote1.lucroLiquidoCompetencia, 7651.16, 'Lucro líquido deve fechar em R$ 7.651,16');
+  assert.strictEqual(balLote1.saldoMaquininhaPendente, 3667.0, 'Maquininha pendente deve ser R$ 3.667,00');
+  assert.strictEqual(balLote1.saldoEmCaixaRealizado, 3984.16, 'Saldo realizado sem maquininha deve ser R$ 3.984,16');
+
+  // Caso extremo: PIX das comandas menor que excesso de saídas PIX -> saldoContaAppPix negativo antes da maquininha
+  const comandasSimuladas2 = [
+    { id: 1, estudante: 'Aluno PIX', turma: '101', total: 500, formaPagamento: 'pix', status: 'pago', itens: [] },
+    { id: 2, estudante: 'Aluno Dinheiro', turma: '101', total: 2497, formaPagamento: 'dinheiro', status: 'entregue', itens: [] }
+  ];
+  const balLote2 = calcularBalanceteNatal(comandasSimuladas2, movsLoteComId);
+  assert.strictEqual(balLote2.saldoContaAppPix, -276.4, 'Saldo Conta APP antes da maquininha deve refletir déficit de PIX');
+  assert.strictEqual(balLote2.saldoCaixaFisicoDinheiro, 4260.56, 'Caixa Físico deve somar 2497 + 2371 + 195 - 802,44');
+  assert.strictEqual(balLote2.saldoEmCaixaRealizado, 3984.16);
+  assert.strictEqual(balLote2.lucroLiquidoCompetencia, 7651.16);
+
+  // Após confirmar transferência da maquininha
+  const movsLoteTransferido = movsLoteComId.map((m) =>
+    m.formaPagamento === 'maquininha' ? { ...m, repasseStatus: 'transferido' as const, repasseData: '2026-12-10' } : m
+  );
+  const balLoteTransferido = calcularBalanceteNatal(comandasSimuladas1, movsLoteTransferido);
+  assert.strictEqual(balLoteTransferido.saldoMaquininhaPendente, 0);
+  assert.strictEqual(balLoteTransferido.saldoEmCaixaRealizado, 7651.16);
+  assert.strictEqual(balLoteTransferido.lucroLiquidoCompetencia, 7651.16);
+
+  // Garantir que despesas do Natal Luz não sejam classificadas como Cantina na Ata Mensal
+  assert.strictEqual(isSaidaCantina({ descricao: 'Natal Luz - Pastel' }), false);
+  assert.strictEqual(isSaidaCantina({ descricao: 'Natal Luz - Mercado cachorro-quente/bolos' }), false);
+  assert.strictEqual(isSaidaCantina({ descricao: 'Pastel Cantina Matutino' }), true);
+
+  // Testar rotas Express de maquininha, repasse e fechamento de eventos
+  let tempMaqId: number | null = null;
+  try {
+    const maqRes = await fetch(`http://127.0.0.1:${port}/api/natal/movimentacoes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tipo: 'receita_extra',
+        descricao: 'Natal Luz - Maquininha Teste',
+        categoria: 'Caixa Presencial',
+        valor: 500,
+        data: '2026-12-05',
+        formaPagamento: 'maquininha'
+      })
+    });
+    assert.strictEqual(maqRes.status, 201);
+    const maqData = await maqRes.json();
+    tempMaqId = maqData.id;
+    assert.strictEqual(maqData.movimentacao?.formaPagamento, 'maquininha');
+    assert.strictEqual(maqData.movimentacao?.repasseStatus, 'pendente');
+
+    const repRes = await fetch(`http://127.0.0.1:${port}/api/natal/movimentacoes/${tempMaqId}/repasse`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repasseStatus: 'transferido', repasseData: '2026-12-10' })
+    });
+    assert.strictEqual(repRes.status, 200);
+    const repData = await repRes.json();
+    assert.strictEqual(repData.movimentacao?.repasseStatus, 'transferido');
+
+    const fechPut = await fetch(`http://127.0.0.1:${port}/api/eventos/teste_natal_sanity/fechamento`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fechado: true, dataFechamento: '2026-12-10' })
+    });
+    assert.strictEqual(fechPut.status, 200);
+    const fechGet = await fetch(`http://127.0.0.1:${port}/api/eventos/teste_natal_sanity/fechamento`);
+    assert.strictEqual(fechGet.status, 200);
+    const fechJson = await fechGet.json();
+    assert.strictEqual(fechJson?.fechado, true);
+  } finally {
+    if (tempMaqId) {
+      await fetch(`http://127.0.0.1:${port}/api/natal/movimentacoes/${tempMaqId}`, { method: 'DELETE' });
+    }
+    await fetch(`http://127.0.0.1:${port}/api/eventos/teste_natal_sanity/fechamento`, { method: 'DELETE' });
+  }
+  console.log('✅ Lote Natal Luz, proteção Ata Mensal, Maquininha e Fechamento de Evento validados.');
 
   console.log('✅ Endpoints HTTP (/api/dashboard, /api/carteiras, /api/natal/comandas, /api/natal/movimentacoes) testados com sucesso.');
 } finally {
