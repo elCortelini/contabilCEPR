@@ -1,7 +1,6 @@
 export type TipoMovimentacaoNatal = 'despesa' | 'receita_extra' | 'devolucao';
-export type FormaPagamentoNatal = 'pix' | 'dinheiro' | 'maquininha';
+export type FormaPagamentoNatal = 'pix' | 'dinheiro';
 export type StatusMovimentacaoNatal = 'pago' | 'pendente';
-export type StatusRepasseNatal = 'pendente' | 'transferido';
 
 export interface MovimentacaoNatal {
   id: number | string;
@@ -20,250 +19,9 @@ export interface MovimentacaoNatal {
   formaOriginalComanda?: string | null;
   observacoes?: string | null;
   comprovante?: string | null;
-  repasseStatus?: StatusRepasseNatal | null;
-  repasseData?: string | null;
-  repasseEntradaGeralId?: number | string | null;
-  loteImportacao?: string | null;
   criadaEm?: string;
   atualizadaEm?: string;
 }
-
-export interface SnapshotBalanceteEvento {
-  receitaBrutaTotal: number;
-  receitaLiquidaTotal: number;
-  totalDespesas: number;
-  lucroLiquidoCompetencia: number;
-  saldoContaAppPix: number;
-  saldoCaixaFisicoDinheiro: number;
-  saldoMaquininhaPendente: number;
-  saldoEmCaixaRealizado: number;
-}
-
-export interface FechamentoEvento {
-  eventoId: string;
-  eventoNome: string;
-  fechado: boolean;
-  fechadoEm: string;
-  dataFechamento: string;
-  carteiraBancoId: number | string;
-  carteiraBancoNome: string;
-  carteiraCaixaId: number | string;
-  carteiraCaixaNome: string;
-  categoriaEntradaId?: number | string | null;
-  entradasGeradasIds: Array<number | string>;
-  saidasGeradasIds: Array<number | string>;
-  repasseEntradasIds: Array<number | string>;
-  observacoes?: string | null;
-  snapshotBalancete: SnapshotBalanceteEvento;
-}
-
-export const EVENTO_NATAL_LUZ_ID = 'natal_luz';
-export const EVENTO_NATAL_LUZ_NOME = 'Natal Luz CEPR 2026';
-export const LOTE_BALANCETE_NATAL_2026_ID = 'balancete_natal_luz_2026';
-
-export function garantirPrefixoNatal(descricao: string, prefixo = 'Natal Luz'): string {
-  const limpa = String(descricao || '').trim();
-  if (!limpa) return '';
-  if (/^natal\s*luz\b/i.test(limpa)) {
-    return limpa;
-  }
-  return `${prefixo} - ${limpa}`;
-}
-
-export const LANCAMENTOS_BALANCETE_NATAL_2026: Array<Omit<MovimentacaoNatal, 'id'>> = [
-  // 4 Receitas Extras (presenciais + maquininha; os R$ 2.997,00 das vendas antecipadas já vêm das comandas do app)
-  {
-    tipo: 'receita_extra',
-    descricao: 'Natal Luz - Dinheiro presencial (dia da festa)',
-    categoria: 'Caixa Presencial',
-    fornecedor: 'Caixa Presencial da Festa',
-    valor: 2371.0,
-    data: '2026-12-05',
-    formaPagamento: 'dinheiro',
-    status: 'pago',
-    observacoes: 'Apurado em cédulas e moedas no dia da festa',
-    loteImportacao: LOTE_BALANCETE_NATAL_2026_ID,
-  },
-  {
-    tipo: 'receita_extra',
-    descricao: 'Natal Luz - Rifa (cédulas e moedas)',
-    categoria: 'Brincadeiras / Rifa',
-    fornecedor: 'Rifa da Festa',
-    valor: 195.0,
-    data: '2026-12-05',
-    formaPagamento: 'dinheiro',
-    status: 'pago',
-    observacoes: 'Arrecadação presencial da rifa em dinheiro',
-    loteImportacao: LOTE_BALANCETE_NATAL_2026_ID,
-  },
-  {
-    tipo: 'receita_extra',
-    descricao: 'Natal Luz - Pix presencial (dia da festa)',
-    categoria: 'Caixa Presencial',
-    fornecedor: 'Vendas Presenciais PIX',
-    valor: 5914.58,
-    data: '2026-12-05',
-    formaPagamento: 'pix',
-    status: 'pago',
-    observacoes: 'Entradas via PIX direto na conta APP no dia da festa',
-    loteImportacao: LOTE_BALANCETE_NATAL_2026_ID,
-  },
-  {
-    tipo: 'receita_extra',
-    descricao: 'Natal Luz - Maquininha (outra conta - a transferir)',
-    categoria: 'Caixa Presencial',
-    fornecedor: 'Maquininha (Outra Conta)',
-    valor: 3667.0,
-    data: '2026-12-05',
-    formaPagamento: 'maquininha',
-    status: 'pago',
-    repasseStatus: 'pendente',
-    observacoes: 'Recebido em outra conta; aguarda transferência para a conta principal da APP',
-    loteImportacao: LOTE_BALANCETE_NATAL_2026_ID,
-  },
-
-  // 11 Saídas ainda não lançadas (todas pagas via PIX direto da Conta APP = R$ 6.690,98)
-  // Nota: Mercado cachorro-quente/bolos (R$ 402,44) e Pães (R$ 400,00) = R$ 802,44 já foram lançados como pagos em dinheiro no Natal Luz.
-  {
-    tipo: 'despesa',
-    descricao: 'Natal Luz - Pastel',
-    categoria: 'Alimentos / Insumos',
-    fornecedor: 'Pastel',
-    valor: 2850.0,
-    data: '2026-12-05',
-    formaPagamento: 'pix',
-    status: 'pago',
-    isReembolso: false,
-    loteImportacao: LOTE_BALANCETE_NATAL_2026_ID,
-  },
-  {
-    tipo: 'despesa',
-    descricao: 'Natal Luz - Bebidas (Bebedice)',
-    categoria: 'Bebidas',
-    fornecedor: 'Bebedice',
-    valor: 1859.0,
-    data: '2026-12-05',
-    formaPagamento: 'pix',
-    status: 'pago',
-    isReembolso: false,
-    loteImportacao: LOTE_BALANCETE_NATAL_2026_ID,
-  },
-  {
-    tipo: 'despesa',
-    descricao: 'Natal Luz - Mercado Bebidas/óleo/gelo',
-    categoria: 'Alimentos / Insumos',
-    fornecedor: 'Mercado',
-    valor: 1326.38,
-    data: '2026-12-04',
-    formaPagamento: 'pix',
-    status: 'pago',
-    isReembolso: false,
-    loteImportacao: LOTE_BALANCETE_NATAL_2026_ID,
-  },
-  {
-    tipo: 'despesa',
-    descricao: 'Natal Luz - Decoração (Katia)',
-    categoria: 'Decoração / Estrutura',
-    fornecedor: 'Katia',
-    valor: 310.0,
-    data: '2026-12-05',
-    formaPagamento: 'pix',
-    status: 'pago',
-    isReembolso: true,
-    beneficiarioReembolso: 'Katia',
-    loteImportacao: LOTE_BALANCETE_NATAL_2026_ID,
-  },
-  {
-    tipo: 'despesa',
-    descricao: 'Natal Luz - Esticadores (Josi)',
-    categoria: 'Decoração / Estrutura',
-    fornecedor: 'Josi',
-    valor: 56.97,
-    data: '2026-12-05',
-    formaPagamento: 'pix',
-    status: 'pago',
-    isReembolso: true,
-    beneficiarioReembolso: 'Josi',
-    loteImportacao: LOTE_BALANCETE_NATAL_2026_ID,
-  },
-  {
-    tipo: 'despesa',
-    descricao: 'Natal Luz - Spray com gliter (Cris)',
-    categoria: 'Decoração / Estrutura',
-    fornecedor: 'Cris',
-    valor: 39.98,
-    data: '2026-12-05',
-    formaPagamento: 'pix',
-    status: 'pago',
-    isReembolso: true,
-    beneficiarioReembolso: 'Cris',
-    loteImportacao: LOTE_BALANCETE_NATAL_2026_ID,
-  },
-  {
-    tipo: 'despesa',
-    descricao: 'Natal Luz - Cabo de aço (Josi)',
-    categoria: 'Decoração / Estrutura',
-    fornecedor: 'Josi',
-    valor: 32.95,
-    data: '2026-12-05',
-    formaPagamento: 'pix',
-    status: 'pago',
-    isReembolso: true,
-    beneficiarioReembolso: 'Josi',
-    loteImportacao: LOTE_BALANCETE_NATAL_2026_ID,
-  },
-  {
-    tipo: 'despesa',
-    descricao: 'Natal Luz - Parafusos (Josi)',
-    categoria: 'Decoração / Estrutura',
-    fornecedor: 'Josi',
-    valor: 21.0,
-    data: '2026-12-05',
-    formaPagamento: 'pix',
-    status: 'pago',
-    isReembolso: true,
-    beneficiarioReembolso: 'Josi',
-    loteImportacao: LOTE_BALANCETE_NATAL_2026_ID,
-  },
-  {
-    tipo: 'despesa',
-    descricao: 'Natal Luz - Buchas e afins (Junior)',
-    categoria: 'Decoração / Estrutura',
-    fornecedor: 'Junior',
-    valor: 48.0,
-    data: '2026-12-05',
-    formaPagamento: 'pix',
-    status: 'pago',
-    isReembolso: true,
-    beneficiarioReembolso: 'Junior',
-    loteImportacao: LOTE_BALANCETE_NATAL_2026_ID,
-  },
-  {
-    tipo: 'despesa',
-    descricao: 'Natal Luz - Saco plástico (Bruna)',
-    categoria: 'Descartáveis',
-    fornecedor: 'Bruna',
-    valor: 26.7,
-    data: '2026-12-05',
-    formaPagamento: 'pix',
-    status: 'pago',
-    isReembolso: true,
-    beneficiarioReembolso: 'Bruna',
-    loteImportacao: LOTE_BALANCETE_NATAL_2026_ID,
-  },
-  {
-    tipo: 'despesa',
-    descricao: 'Natal Luz - Segurança',
-    categoria: 'Serviços / Equipe',
-    fornecedor: 'Segurança',
-    valor: 120.0,
-    data: '2026-12-05',
-    formaPagamento: 'pix',
-    status: 'pago',
-    isReembolso: false,
-    loteImportacao: LOTE_BALANCETE_NATAL_2026_ID,
-  },
-];
 
 export const CATEGORIAS_DESPESA_NATAL = [
   'Alimentos / Insumos',
@@ -462,14 +220,10 @@ export interface BalanceteNatalCalculado {
 
   receitasExtrasPix: number;
   receitasExtrasDinheiro: number;
-  receitasExtrasMaquininhaPendente: number;
-  receitasExtrasMaquininhaTransferida: number;
-  receitasExtrasMaquininhaTotal: number;
   receitasExtrasTotal: number;
 
   receitaBrutaPix: number;
   receitaBrutaDinheiro: number;
-  receitaBrutaMaquininhaPendente: number;
   receitaBrutaTotal: number;
 
   totalDevolucoes: number;
@@ -483,16 +237,13 @@ export interface BalanceteNatalCalculado {
 
   saldoContaAppPix: number;
   saldoCaixaFisicoDinheiro: number;
-  saldoMaquininhaPendente: number;
   saldoEmCaixaRealizado: number;
-  saldoTotalComRepasses: number;
   lucroLiquidoCompetencia: number;
   margemLiquidaPercent: number;
 
   despesas: MovimentacaoNatal[];
   receitasExtras: MovimentacaoNatal[];
   devolucoes: MovimentacaoNatal[];
-  maquininhasPendentes: MovimentacaoNatal[];
   despesasPorCategoria: DespesaCategoriaNatal[];
 
   totalReembolsosPendentes: number;
@@ -600,12 +351,9 @@ export function calcularBalanceteNatal(
   const despesas: MovimentacaoNatal[] = [];
   const receitasExtras: MovimentacaoNatal[] = [];
   const devolucoes: MovimentacaoNatal[] = [];
-  const maquininhasPendentes: MovimentacaoNatal[] = [];
 
   let receitasExtrasPix = 0;
   let receitasExtrasDinheiro = 0;
-  let receitasExtrasMaquininhaPendente = 0;
-  let receitasExtrasMaquininhaTransferida = 0;
   let totalDevolucoes = 0;
 
   let despesasPagasPix = 0;
@@ -622,30 +370,20 @@ export function calcularBalanceteNatal(
   for (const mov of movimentacoes) {
     const valor = arredondarMoeda(parseFloat(String(mov.valor)) || 0);
     const tipo = mov.tipo || 'despesa';
-    const formaBruta = String(mov.formaPagamento || 'pix').toLowerCase();
     const forma: FormaPagamentoNatal =
       tipo === 'devolucao'
         ? 'dinheiro'
-        : tipo === 'receita_extra' && formaBruta === 'maquininha'
-        ? 'maquininha'
-        : formaBruta === 'dinheiro'
+        : (mov.formaPagamento || 'pix').toLowerCase() === 'dinheiro'
         ? 'dinheiro'
         : 'pix';
     const status: StatusMovimentacaoNatal =
       tipo === 'despesa' && mov.status === 'pendente' ? 'pendente' : 'pago';
-    const repasseStatus: StatusRepasseNatal | null =
-      tipo === 'receita_extra' && forma === 'maquininha'
-        ? mov.repasseStatus === 'transferido'
-          ? 'transferido'
-          : 'pendente'
-        : null;
 
     const normalizada: MovimentacaoNatal = {
       ...mov,
       valor,
       formaPagamento: forma,
       status,
-      repasseStatus,
       isReembolso: tipo === 'despesa' ? Boolean(mov.isReembolso) : false,
     };
 
@@ -653,13 +391,6 @@ export function calcularBalanceteNatal(
       receitasExtras.push(normalizada);
       if (forma === 'dinheiro') {
         receitasExtrasDinheiro = arredondarMoeda(receitasExtrasDinheiro + valor);
-      } else if (forma === 'maquininha') {
-        if (repasseStatus === 'transferido') {
-          receitasExtrasMaquininhaTransferida = arredondarMoeda(receitasExtrasMaquininhaTransferida + valor);
-        } else {
-          receitasExtrasMaquininhaPendente = arredondarMoeda(receitasExtrasMaquininhaPendente + valor);
-          maquininhasPendentes.push(normalizada);
-        }
       } else {
         receitasExtrasPix = arredondarMoeda(receitasExtrasPix + valor);
       }
@@ -700,21 +431,10 @@ export function calcularBalanceteNatal(
     }
   }
 
-  const receitasExtrasMaquininhaTotal = arredondarMoeda(
-    receitasExtrasMaquininhaPendente + receitasExtrasMaquininhaTransferida
-  );
-  const receitasExtrasTotal = arredondarMoeda(
-    receitasExtrasPix + receitasExtrasDinheiro + receitasExtrasMaquininhaTotal
-  );
-  // Maquininha já transferida compõe o saldo da Conta Bancária APP (PIX/Banco); pendente fica separada até repasse
-  const receitaBrutaPix = arredondarMoeda(
-    receitaComandasPix + receitasExtrasPix + receitasExtrasMaquininhaTransferida
-  );
+  const receitasExtrasTotal = arredondarMoeda(receitasExtrasPix + receitasExtrasDinheiro);
+  const receitaBrutaPix = arredondarMoeda(receitaComandasPix + receitasExtrasPix);
   const receitaBrutaDinheiro = arredondarMoeda(receitaComandasDinheiro + receitasExtrasDinheiro);
-  const receitaBrutaMaquininhaPendente = receitasExtrasMaquininhaPendente;
-  const receitaBrutaTotal = arredondarMoeda(
-    receitaBrutaPix + receitaBrutaDinheiro + receitaBrutaMaquininhaPendente
-  );
+  const receitaBrutaTotal = arredondarMoeda(receitaBrutaPix + receitaBrutaDinheiro);
   const receitaLiquidaTotal = arredondarMoeda(receitaBrutaTotal - totalDevolucoes);
 
   const totalDespesasPagas = arredondarMoeda(despesasPagasPix + despesasPagasDinheiro);
@@ -724,10 +444,7 @@ export function calcularBalanceteNatal(
   const saldoCaixaFisicoDinheiro = arredondarMoeda(
     receitaBrutaDinheiro - despesasPagasDinheiro - totalDevolucoes
   );
-  const saldoMaquininhaPendente = receitasExtrasMaquininhaPendente;
-  // Realizado nas contas da APP hoje (exclui o que ainda está em outra conta aguardando transferência)
-  const saldoEmCaixaRealizado = arredondarMoeda(saldoContaAppPix + saldoCaixaFisicoDinheiro);
-  const saldoTotalComRepasses = arredondarMoeda(saldoEmCaixaRealizado + saldoMaquininhaPendente);
+  const saldoEmCaixaRealizado = arredondarMoeda(receitaLiquidaTotal - totalDespesasPagas);
   const lucroLiquidoCompetencia = arredondarMoeda(receitaLiquidaTotal - totalDespesas);
   const margemLiquidaPercent =
     receitaLiquidaTotal > 0 ? (lucroLiquidoCompetencia / receitaLiquidaTotal) * 100 : 0;
@@ -751,14 +468,10 @@ export function calcularBalanceteNatal(
 
     receitasExtrasPix,
     receitasExtrasDinheiro,
-    receitasExtrasMaquininhaPendente,
-    receitasExtrasMaquininhaTransferida,
-    receitasExtrasMaquininhaTotal,
     receitasExtrasTotal,
 
     receitaBrutaPix,
     receitaBrutaDinheiro,
-    receitaBrutaMaquininhaPendente,
     receitaBrutaTotal,
 
     totalDevolucoes,
@@ -772,16 +485,13 @@ export function calcularBalanceteNatal(
 
     saldoContaAppPix,
     saldoCaixaFisicoDinheiro,
-    saldoMaquininhaPendente,
     saldoEmCaixaRealizado,
-    saldoTotalComRepasses,
     lucroLiquidoCompetencia,
     margemLiquidaPercent,
 
     despesas,
     receitasExtras,
     devolucoes,
-    maquininhasPendentes,
     despesasPorCategoria,
 
     totalReembolsosPendentes,

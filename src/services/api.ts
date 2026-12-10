@@ -1,17 +1,7 @@
 import initialData from '../../dados_financeiros_completos.json';
 import { firebaseApi } from './firebaseApi';
 import { MOCK_COMANDAS_NATAL } from '../data/mockComandasNatal';
-import {
-  BalanceteNatalCalculado,
-  EVENTO_NATAL_LUZ_ID,
-  EVENTO_NATAL_LUZ_NOME,
-  FechamentoEvento,
-  MovimentacaoNatal,
-  StatusRepasseNatal,
-  arredondarMoeda,
-  normalizarProdutoNatal,
-  normalizarItensComanda
-} from '../utils/natalFinanceiro';
+import { normalizarProdutoNatal, normalizarItensComanda } from '../utils/natalFinanceiro';
 
 const IS_STATIC = typeof window !== 'undefined' && !window.location.host.includes('localhost:3000') && !window.location.host.includes('localhost:5000');
 
@@ -717,7 +707,7 @@ export const api = {
   async createEntrada(data: any) {
     const newEntrada = {
       ...data,
-      id: data.id || Date.now(),
+      id: Date.now(),
       valor: parseFloat(data.valor),
       carteiraId: parseInt(data.carteiraId),
       categoriaId: data.categoriaId ? parseInt(data.categoriaId) : null,
@@ -740,7 +730,6 @@ export const api = {
     const entradas = getStorage('entradas', []);
     entradas.unshift(newEntrada);
     setStorage('entradas', entradas);
-    return newEntrada;
   },
 
   async updateEntrada(id: number, data: any) {
@@ -840,7 +829,7 @@ export const api = {
   async createSaida(data: any) {
     const newSaida = {
       ...data,
-      id: data.id || Date.now(),
+      id: Date.now(),
       valor: parseFloat(data.valor),
       carteiraId: parseInt(data.carteiraId),
       categoriaId: data.categoriaId ? parseInt(data.categoriaId) : null
@@ -862,7 +851,6 @@ export const api = {
     const saidas = getStorage('saidas', []);
     saidas.unshift(newSaida);
     setStorage('saidas', saidas);
-    return newSaida;
   },
 
   async updateSaida(id: number, data: any) {
@@ -1552,36 +1540,18 @@ export const api = {
   async getNatalMovimentacoes() {
     const ordenar = (lista: any[]) =>
       [...lista]
-        .map((m) => {
-          const tipo = m.tipo || 'despesa';
-          const formaBruta = String(m.formaPagamento || 'pix').toLowerCase();
-          const formaPagamento =
-            tipo === 'devolucao'
+        .map((m) => ({
+          ...m,
+          valor: Number(m.valor) || 0,
+          formaPagamento:
+            m.tipo === 'devolucao'
               ? 'dinheiro'
-              : tipo === 'receita_extra' && formaBruta === 'maquininha'
-              ? 'maquininha'
-              : formaBruta === 'dinheiro'
+              : (m.formaPagamento || 'pix').toLowerCase() === 'dinheiro'
               ? 'dinheiro'
-              : 'pix';
-          const repasseStatus =
-            tipo === 'receita_extra' && formaPagamento === 'maquininha'
-              ? m.repasseStatus === 'transferido'
-                ? 'transferido'
-                : 'pendente'
-              : null;
-
-          return {
-            ...m,
-            valor: Number(m.valor) || 0,
-            formaPagamento,
-            status: tipo === 'despesa' && m.status === 'pendente' ? 'pendente' : 'pago',
-            isReembolso: tipo === 'despesa' ? Boolean(m.isReembolso) : false,
-            repasseStatus,
-            repasseData: m.repasseData || null,
-            repasseEntradaGeralId: m.repasseEntradaGeralId || null,
-            loteImportacao: m.loteImportacao || null
-          };
-        })
+              : 'pix',
+          status: m.tipo === 'despesa' && m.status === 'pendente' ? 'pendente' : 'pago',
+          isReembolso: m.tipo === 'despesa' ? Boolean(m.isReembolso) : false
+        }))
         .sort((a, b) => {
           const cmpData = String(b.data || '').localeCompare(String(a.data || ''));
           if (cmpData !== 0) return cmpData;
@@ -1607,22 +1577,13 @@ export const api = {
     const id = dados.id || Date.now();
     const tipo = dados.tipo || 'despesa';
     // REGRA INVIOLÁVEL: Devolução de ticket sai SEMPRE em dinheiro
-    const formaBruta = String(dados.formaPagamento || 'pix').toLowerCase();
     const formaPagamento =
       tipo === 'devolucao'
         ? 'dinheiro'
-        : tipo === 'receita_extra' && formaBruta === 'maquininha'
-        ? 'maquininha'
-        : formaBruta === 'dinheiro'
+        : String(dados.formaPagamento || 'pix').toLowerCase() === 'dinheiro'
         ? 'dinheiro'
         : 'pix';
     const status = tipo === 'despesa' && dados.status === 'pendente' ? 'pendente' : 'pago';
-    const repasseStatus =
-      tipo === 'receita_extra' && formaPagamento === 'maquininha'
-        ? dados.repasseStatus === 'transferido'
-          ? 'transferido'
-          : 'pendente'
-        : null;
     const agora = new Date().toISOString();
 
     const payload = {
@@ -1635,10 +1596,6 @@ export const api = {
       isReembolso: tipo === 'despesa' ? Boolean(dados.isReembolso) : false,
       beneficiarioReembolso:
         tipo === 'despesa' && dados.isReembolso ? (dados.beneficiarioReembolso || '').trim() || null : null,
-      repasseStatus,
-      repasseData: repasseStatus ? dados.repasseData || null : null,
-      repasseEntradaGeralId: repasseStatus ? dados.repasseEntradaGeralId || null : null,
-      loteImportacao: dados.loteImportacao || null,
       criadaEm: dados.criadaEm || agora,
       atualizadaEm: agora
     };
@@ -1674,22 +1631,13 @@ export const api = {
 
   async updateNatalMovimentacao(id: number | string, dados: any) {
     const tipo = dados.tipo || 'despesa';
-    const formaBruta = String(dados.formaPagamento || 'pix').toLowerCase();
     const formaPagamento =
       tipo === 'devolucao'
         ? 'dinheiro'
-        : tipo === 'receita_extra' && formaBruta === 'maquininha'
-        ? 'maquininha'
-        : formaBruta === 'dinheiro'
+        : String(dados.formaPagamento || 'pix').toLowerCase() === 'dinheiro'
         ? 'dinheiro'
         : 'pix';
     const status = tipo === 'despesa' && dados.status === 'pendente' ? 'pendente' : 'pago';
-    const repasseStatus =
-      tipo === 'receita_extra' && formaPagamento === 'maquininha'
-        ? dados.repasseStatus === 'transferido'
-          ? 'transferido'
-          : 'pendente'
-        : null;
 
     const updatePayload: Record<string, any> = {
       ...dados,
@@ -1700,9 +1648,6 @@ export const api = {
       isReembolso: tipo === 'despesa' ? Boolean(dados.isReembolso) : false,
       beneficiarioReembolso:
         tipo === 'despesa' && dados.isReembolso ? (dados.beneficiarioReembolso || '').trim() || null : null,
-      repasseStatus,
-      repasseData: repasseStatus ? dados.repasseData || null : null,
-      repasseEntradaGeralId: repasseStatus ? dados.repasseEntradaGeralId || null : null,
       atualizadaEm: new Date().toISOString()
     };
 
@@ -1802,301 +1747,6 @@ export const api = {
     const current = getStorage('movimentacoes_natal', []);
     const filtered = current.filter((m: any) => String(m.id) !== String(id));
     setStorage('movimentacoes_natal', filtered);
-    return { success: true };
-  },
-
-  async updateNatalMovimentacaoRepasse(
-    id: number | string,
-    repasseStatus: StatusRepasseNatal,
-    repasseData?: string | null,
-    repasseEntradaGeralId?: number | string | null
-  ) {
-    const updatePayload: Record<string, any> = {
-      repasseStatus,
-      repasseData: repasseStatus === 'transferido' ? repasseData || new Date().toISOString().slice(0, 10) : null,
-      repasseEntradaGeralId: repasseStatus === 'transferido' ? repasseEntradaGeralId || null : null,
-      atualizadaEm: new Date().toISOString()
-    };
-
-    if (firebaseApi.isConfigured()) {
-      await firebaseApi.updateDocument('movimentacoes_natal', id, updatePayload);
-      return { success: true, id, ...updatePayload };
-    }
-    if (!IS_STATIC) {
-      try {
-        const res = await fetch(`/api/natal/movimentacoes/${id}/repasse`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(updatePayload)
-        });
-        if (res.ok) return await res.json();
-      } catch (e) {
-        console.warn('Fallback local para repasse de movimentação natal:', e);
-      }
-    }
-    const current = getStorage('movimentacoes_natal', []);
-    const updated = current.map((m: any) =>
-      String(m.id) === String(id) ? { ...m, ...updatePayload } : m
-    );
-    setStorage('movimentacoes_natal', updated);
-    return { success: true, id, ...updatePayload };
-  },
-
-  // ==========================================
-  // MÓDULO EVENTOS - FECHAMENTO & INTEGRAÇÃO AO SALDO GERAL
-  // ==========================================
-
-  async getEventoFechamento(eventoId: string): Promise<FechamentoEvento | null> {
-    if (firebaseApi.isConfigured()) {
-      const docData = await firebaseApi.getDocument('fechamentos_eventos', eventoId);
-      return (docData as unknown as FechamentoEvento) || null;
-    }
-    if (!IS_STATIC) {
-      try {
-        const res = await fetch(`/api/eventos/${encodeURIComponent(eventoId)}/fechamento`);
-        if (res.ok) return await res.json();
-      } catch (e) {
-        console.warn('Fallback local para getEventoFechamento:', e);
-      }
-    }
-    const mapa = getStorage('fechamentos_eventos', {});
-    return mapa[eventoId] || null;
-  },
-
-  async saveEventoFechamento(eventoId: string, dados: FechamentoEvento): Promise<FechamentoEvento> {
-    const payload: FechamentoEvento = { ...dados, eventoId };
-    if (firebaseApi.isConfigured()) {
-      await firebaseApi.setDocument('fechamentos_eventos', eventoId, payload);
-      return payload;
-    }
-    if (!IS_STATIC) {
-      const res = await fetch(`/api/eventos/${encodeURIComponent(eventoId)}/fechamento`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      if (res.ok) {
-        const json = await res.json();
-        return json.fechamento || payload;
-      }
-    }
-    const mapa = getStorage('fechamentos_eventos', {});
-    mapa[eventoId] = payload;
-    setStorage('fechamentos_eventos', mapa);
-    return payload;
-  },
-
-  async deleteEventoFechamento(eventoId: string) {
-    if (firebaseApi.isConfigured()) {
-      await firebaseApi.deleteDocument('fechamentos_eventos', eventoId);
-      return { success: true };
-    }
-    if (!IS_STATIC) {
-      await fetch(`/api/eventos/${encodeURIComponent(eventoId)}/fechamento`, {
-        method: 'DELETE'
-      });
-      return { success: true };
-    }
-    const mapa = getStorage('fechamentos_eventos', {});
-    delete mapa[eventoId];
-    setStorage('fechamentos_eventos', mapa);
-    return { success: true };
-  },
-
-  async fecharEventoNatalEIntegrarSaldo(params: {
-    balancete: BalanceteNatalCalculado;
-    carteiraBancoId: number | string;
-    carteiraBancoNome: string;
-    carteiraCaixaId: number | string;
-    carteiraCaixaNome: string;
-    categoriaEntradaId?: number | string | null;
-    categoriaSaidaId?: number | string | null;
-    dataFechamento: string;
-    observacoes?: string;
-  }): Promise<FechamentoEvento> {
-    const {
-      balancete,
-      carteiraBancoId,
-      carteiraBancoNome,
-      carteiraCaixaId,
-      carteiraCaixaNome,
-      categoriaEntradaId,
-      categoriaSaidaId,
-      dataFechamento,
-      observacoes
-    } = params;
-
-    const existente = await this.getEventoFechamento(EVENTO_NATAL_LUZ_ID);
-    if (existente?.fechado) {
-      throw new Error('Este evento já está fechado e integrado ao Saldo Geral.');
-    }
-
-    const baseId = Date.now();
-    let offset = 1;
-    const entradasGeradasIds: Array<number | string> = [];
-    const saidasGeradasIds: Array<number | string> = [];
-
-    const saldoCaixa = arredondarMoeda(balancete.saldoCaixaFisicoDinheiro);
-    const saldoBanco = arredondarMoeda(balancete.saldoContaAppPix);
-
-    // 1. Integração do Caixa Físico (Dinheiro)
-    if (Math.abs(saldoCaixa) >= 0.01) {
-      if (saldoCaixa > 0) {
-        const criada = await this.createEntrada({
-          id: baseId + offset++,
-          carteiraId: carteiraCaixaId,
-          categoriaId: categoriaEntradaId || null,
-          valor: saldoCaixa,
-          descricao: 'Natal Luz - Fechamento de Evento (Saldo Líquido Dinheiro / Caixa Físico)',
-          formaRecebimento: 'dinheiro',
-          turno: 'Noturno',
-          data: dataFechamento,
-          eventoOrigem: EVENTO_NATAL_LUZ_ID
-        });
-        if (criada?.id) entradasGeradasIds.push(criada.id);
-      } else {
-        const criada = await this.createSaida({
-          id: baseId + offset++,
-          carteiraId: carteiraCaixaId,
-          categoriaId: categoriaSaidaId || null,
-          valor: Math.abs(saldoCaixa),
-          descricao: 'Natal Luz - Fechamento de Evento (Diferença Caixa Físico)',
-          formaPagamento: 'dinheiro',
-          data: dataFechamento,
-          eventoOrigem: EVENTO_NATAL_LUZ_ID
-        });
-        if (criada?.id) saidasGeradasIds.push(criada.id);
-      }
-    }
-
-    // 2. Integração da Conta Bancária APP (PIX já realizado, descontadas as despesas PIX)
-    if (Math.abs(saldoBanco) >= 0.01) {
-      if (saldoBanco > 0) {
-        const criada = await this.createEntrada({
-          id: baseId + offset++,
-          carteiraId: carteiraBancoId,
-          categoriaId: categoriaEntradaId || null,
-          valor: saldoBanco,
-          descricao: 'Natal Luz - Fechamento de Evento (Saldo Líquido PIX / Conta APP)',
-          formaRecebimento: 'pix',
-          turno: 'Noturno',
-          data: dataFechamento,
-          eventoOrigem: EVENTO_NATAL_LUZ_ID
-        });
-        if (criada?.id) entradasGeradasIds.push(criada.id);
-      } else {
-        const criada = await this.createSaida({
-          id: baseId + offset++,
-          carteiraId: carteiraBancoId,
-          categoriaId: categoriaSaidaId || null,
-          valor: Math.abs(saldoBanco),
-          descricao: 'Natal Luz - Fechamento de Evento (Diferença Despesas PIX > Receitas PIX)',
-          formaPagamento: 'pix',
-          data: dataFechamento,
-          eventoOrigem: EVENTO_NATAL_LUZ_ID
-        });
-        if (criada?.id) saidasGeradasIds.push(criada.id);
-      }
-    }
-
-    const fechamento: FechamentoEvento = {
-      eventoId: EVENTO_NATAL_LUZ_ID,
-      eventoNome: EVENTO_NATAL_LUZ_NOME,
-      fechado: true,
-      fechadoEm: new Date().toISOString(),
-      dataFechamento,
-      carteiraBancoId,
-      carteiraBancoNome,
-      carteiraCaixaId,
-      carteiraCaixaNome,
-      categoriaEntradaId: categoriaEntradaId || null,
-      entradasGeradasIds,
-      saidasGeradasIds,
-      repasseEntradasIds: [],
-      observacoes: observacoes?.trim() || null,
-      snapshotBalancete: {
-        receitaBrutaTotal: balancete.receitaBrutaTotal,
-        receitaLiquidaTotal: balancete.receitaLiquidaTotal,
-        totalDespesas: balancete.totalDespesas,
-        lucroLiquidoCompetencia: balancete.lucroLiquidoCompetencia,
-        saldoContaAppPix: balancete.saldoContaAppPix,
-        saldoCaixaFisicoDinheiro: balancete.saldoCaixaFisicoDinheiro,
-        saldoMaquininhaPendente: balancete.saldoMaquininhaPendente,
-        saldoEmCaixaRealizado: balancete.saldoEmCaixaRealizado
-      }
-    };
-
-    return await this.saveEventoFechamento(EVENTO_NATAL_LUZ_ID, fechamento);
-  },
-
-  async confirmarRepasseMaquininhaNatal(params: {
-    movimentacao: MovimentacaoNatal;
-    carteiraBancoId: number | string;
-    categoriaEntradaId?: number | string | null;
-    dataTransferencia: string;
-    fechamento?: FechamentoEvento | null;
-  }) {
-    const { movimentacao, carteiraBancoId, categoriaEntradaId, dataTransferencia, fechamento } = params;
-    let repasseEntradaGeralId: number | string | null = null;
-
-    if (fechamento?.fechado) {
-      const entradaCriada = await this.createEntrada({
-        id: Date.now() + 1,
-        carteiraId: carteiraBancoId,
-        categoriaId: categoriaEntradaId || fechamento.categoriaEntradaId || null,
-        valor: arredondarMoeda(movimentacao.valor),
-        descricao: 'Natal Luz - Transferência Maquininha (Repasse para Conta APP)',
-        formaRecebimento: 'pix',
-        turno: 'Noturno',
-        data: dataTransferencia,
-        eventoOrigem: EVENTO_NATAL_LUZ_ID
-      });
-      repasseEntradaGeralId = entradaCriada?.id || null;
-
-      if (repasseEntradaGeralId) {
-        const atualizadas = [...(fechamento.repasseEntradasIds || []), repasseEntradaGeralId];
-        await this.saveEventoFechamento(EVENTO_NATAL_LUZ_ID, {
-          ...fechamento,
-          repasseEntradasIds: atualizadas
-        });
-      }
-    }
-
-    await this.updateNatalMovimentacaoRepasse(
-      movimentacao.id,
-      'transferido',
-      dataTransferencia,
-      repasseEntradaGeralId
-    );
-
-    return { success: true, repasseEntradaGeralId };
-  },
-
-  async reabrirEventoNatalEstornar(fechamento: FechamentoEvento, movimentacoes: MovimentacaoNatal[]) {
-    const idsEntradas = [
-      ...(fechamento.entradasGeradasIds || []),
-      ...(fechamento.repasseEntradasIds || [])
-    ];
-    for (const entId of idsEntradas) {
-      await this.deleteEntrada(Number(entId));
-    }
-
-    for (const saiId of fechamento.saidasGeradasIds || []) {
-      await this.deleteSaida(Number(saiId));
-    }
-
-    const repasseSet = new Set((fechamento.repasseEntradasIds || []).map(String));
-    for (const mov of movimentacoes) {
-      if (
-        mov.formaPagamento === 'maquininha' &&
-        mov.repasseEntradaGeralId &&
-        repasseSet.has(String(mov.repasseEntradaGeralId))
-      ) {
-        await this.updateNatalMovimentacaoRepasse(mov.id, 'pendente', null, null);
-      }
-    }
-
-    await this.deleteEventoFechamento(fechamento.eventoId || EVENTO_NATAL_LUZ_ID);
     return { success: true };
   }
 };

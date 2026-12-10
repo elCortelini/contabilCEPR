@@ -1411,33 +1411,13 @@ router.get('/natal/resumo', (req, res) => {
 function normalizarMovimentacaoNatalRow(row: any) {
   if (!row) return null;
   const tipo = row.tipo || 'despesa';
-  const formaBruta = String(row.formaPagamento || 'pix').toLowerCase();
-  const formaPagamento =
-    tipo === 'devolucao'
-      ? 'dinheiro'
-      : tipo === 'receita_extra' && formaBruta === 'maquininha'
-      ? 'maquininha'
-      : formaBruta === 'dinheiro'
-      ? 'dinheiro'
-      : 'pix';
-  const repasseStatus =
-    tipo === 'receita_extra' && formaPagamento === 'maquininha'
-      ? row.repasseStatus === 'transferido'
-        ? 'transferido'
-        : 'pendente'
-      : null;
-
   return {
     ...row,
     tipo,
     valor: Number(row.valor) || 0,
-    formaPagamento,
+    formaPagamento: tipo === 'devolucao' ? 'dinheiro' : (row.formaPagamento || 'pix').toLowerCase() === 'dinheiro' ? 'dinheiro' : 'pix',
     status: tipo === 'despesa' && row.status === 'pendente' ? 'pendente' : 'pago',
-    isReembolso: tipo === 'despesa' ? Boolean(row.isReembolso) : false,
-    repasseStatus,
-    repasseData: row.repasseData || null,
-    repasseEntradaGeralId: row.repasseEntradaGeralId || null,
-    loteImportacao: row.loteImportacao || null
+    isReembolso: tipo === 'despesa' ? Boolean(row.isReembolso) : false
   };
 }
 
@@ -1458,23 +1438,14 @@ function sanitizarPayloadMovimentacaoNatal(body: any) {
   const data = String(body?.data || new Date().toISOString().slice(0, 10)).slice(0, 10);
   const categoria = String(body?.categoria || (tipo === 'devolucao' ? 'Devolução de Ticket' : 'Outros')).trim() || 'Outros';
   // REGRA INVIOLÁVEL: Devolução de ticket é sempre paga em dinheiro (caixa físico), mesmo se a comanda foi PIX
-  const formaBruta = String(body?.formaPagamento || 'pix').toLowerCase();
   const formaPagamento = tipo === 'devolucao'
     ? 'dinheiro'
-    : tipo === 'receita_extra' && formaBruta === 'maquininha'
-    ? 'maquininha'
-    : formaBruta === 'dinheiro'
+    : String(body?.formaPagamento || 'pix').toLowerCase() === 'dinheiro'
     ? 'dinheiro'
     : 'pix';
   const status = tipo === 'despesa' && body?.status === 'pendente' ? 'pendente' : 'pago';
   const isReembolso = tipo === 'despesa' && Boolean(body?.isReembolso) ? 1 : 0;
   const beneficiarioReembolso = isReembolso ? String(body?.beneficiarioReembolso || '').trim() || null : null;
-  const repasseStatus =
-    tipo === 'receita_extra' && formaPagamento === 'maquininha'
-      ? body?.repasseStatus === 'transferido'
-        ? 'transferido'
-        : 'pendente'
-      : null;
 
   return {
     tipo,
@@ -1491,11 +1462,7 @@ function sanitizarPayloadMovimentacaoNatal(body: any) {
     comandaCodigo: body?.comandaCodigo ? String(body.comandaCodigo).trim() : null,
     formaOriginalComanda: body?.formaOriginalComanda ? String(body.formaOriginalComanda).trim().toLowerCase() : null,
     observacoes: body?.observacoes ? String(body.observacoes).trim() : null,
-    comprovante: body?.comprovante || null,
-    repasseStatus,
-    repasseData: repasseStatus ? (body?.repasseData ? String(body.repasseData).slice(0, 10) : null) : null,
-    repasseEntradaGeralId: repasseStatus && body?.repasseEntradaGeralId ? String(body.repasseEntradaGeralId) : null,
-    loteImportacao: body?.loteImportacao ? String(body.loteImportacao).trim() : null
+    comprovante: body?.comprovante || null
   };
 }
 
@@ -1517,9 +1484,8 @@ router.post('/natal/movimentacoes', (req, res) => {
       INSERT INTO movimentacoes_natal (
         tipo, descricao, categoria, fornecedor, valor, data, formaPagamento, status,
         isReembolso, beneficiarioReembolso, comandaId, comandaCodigo, formaOriginalComanda,
-        observacoes, comprovante, repasseStatus, repasseData, repasseEntradaGeralId, loteImportacao,
-        criadaEm, atualizadaEm
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        observacoes, comprovante, criadaEm, atualizadaEm
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     const info = stmt.run(
@@ -1538,10 +1504,6 @@ router.post('/natal/movimentacoes', (req, res) => {
       dados.formaOriginalComanda,
       dados.observacoes,
       dados.comprovante,
-      dados.repasseStatus,
-      dados.repasseData,
-      dados.repasseEntradaGeralId,
-      dados.loteImportacao,
       req.body?.criadaEm || agora,
       agora
     );
@@ -1591,10 +1553,6 @@ router.put('/natal/movimentacoes/:id', (req, res) => {
         formaOriginalComanda = ?,
         observacoes = ?,
         comprovante = ?,
-        repasseStatus = ?,
-        repasseData = ?,
-        repasseEntradaGeralId = ?,
-        loteImportacao = ?,
         atualizadaEm = ?
       WHERE id = ?
     `).run(
@@ -1613,10 +1571,6 @@ router.put('/natal/movimentacoes/:id', (req, res) => {
       dados.formaOriginalComanda,
       dados.observacoes,
       req.body?.comprovante === undefined ? existente.comprovante : dados.comprovante,
-      dados.repasseStatus,
-      dados.repasseData,
-      dados.repasseEntradaGeralId,
-      dados.loteImportacao ?? existente.loteImportacao ?? null,
       agora,
       id
     );
@@ -1668,92 +1622,10 @@ router.patch('/natal/movimentacoes/:id/status', (req, res) => {
   }
 });
 
-router.patch('/natal/movimentacoes/:id/repasse', (req, res) => {
-  try {
-    const id = Number(req.params.id);
-    const existente = db.prepare('SELECT * FROM movimentacoes_natal WHERE id = ?').get(id) as any;
-    if (!existente) {
-      return res.status(404).json({ error: 'Movimentação não encontrada.' });
-    }
-
-    const repasseStatus = req.body?.repasseStatus === 'transferido' ? 'transferido' : 'pendente';
-    const repasseData =
-      repasseStatus === 'transferido'
-        ? String(req.body?.repasseData || new Date().toISOString().slice(0, 10)).slice(0, 10)
-        : null;
-    const repasseEntradaGeralId =
-      repasseStatus === 'transferido' && req.body?.repasseEntradaGeralId
-        ? String(req.body.repasseEntradaGeralId)
-        : null;
-
-    db.prepare(`
-      UPDATE movimentacoes_natal
-      SET repasseStatus = ?, repasseData = ?, repasseEntradaGeralId = ?, atualizadaEm = ?
-      WHERE id = ?
-    `).run(repasseStatus, repasseData, repasseEntradaGeralId, new Date().toISOString(), id);
-
-    const updated = db.prepare('SELECT * FROM movimentacoes_natal WHERE id = ?').get(id);
-    res.json({
-      success: true,
-      id,
-      movimentacao: normalizarMovimentacaoNatalRow(updated)
-    });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
 router.delete('/natal/movimentacoes/:id', (req, res) => {
   try {
     const id = Number(req.params.id);
     db.prepare('DELETE FROM movimentacoes_natal WHERE id = ?').run(id);
-    res.json({ success: true });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// ==========================================
-// MÓDULO EVENTOS - FECHAMENTO & INTEGRAÇÃO AO SALDO GERAL
-// ==========================================
-
-router.get('/eventos/:eventoId/fechamento', (req, res) => {
-  try {
-    const { eventoId } = req.params;
-    const row = db.prepare('SELECT * FROM fechamentos_eventos WHERE eventoId = ?').get(eventoId) as any;
-    if (!row) {
-      return res.json(null);
-    }
-    res.json(JSON.parse(row.dadosJson));
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-router.put('/eventos/:eventoId/fechamento', (req, res) => {
-  try {
-    const { eventoId } = req.params;
-    const agora = new Date().toISOString();
-    const dados = {
-      ...req.body,
-      eventoId,
-      atualizadaEm: agora
-    };
-    db.prepare(`
-      INSERT INTO fechamentos_eventos (eventoId, dadosJson, atualizadaEm)
-      VALUES (?, ?, ?)
-      ON CONFLICT(eventoId) DO UPDATE SET dadosJson = excluded.dadosJson, atualizadaEm = excluded.atualizadaEm
-    `).run(eventoId, JSON.stringify(dados), agora);
-    res.json({ success: true, fechamento: dados });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-router.delete('/eventos/:eventoId/fechamento', (req, res) => {
-  try {
-    const { eventoId } = req.params;
-    db.prepare('DELETE FROM fechamentos_eventos WHERE eventoId = ?').run(eventoId);
     res.json({ success: true });
   } catch (error: any) {
     res.status(500).json({ error: error.message });

@@ -61,10 +61,7 @@ import { ComandasPrintModal } from '../components/natal/ComandasPrintModal';
 import { CozinhaPrintModal, ItemProducaoCozinha } from '../components/natal/CozinhaPrintModal';
 import { BalancetePrintModal } from '../components/natal/BalancetePrintModal';
 import { FinanceiroNatalTab } from '../components/natal/FinanceiroNatalTab';
-import { FechamentoNatalPanel } from '../components/natal/FechamentoNatalPanel';
 import {
-  EVENTO_NATAL_LUZ_ID,
-  FechamentoEvento,
   MovimentacaoNatal,
   calcularBalanceteNatal,
   getStatusEfetivoComanda,
@@ -92,8 +89,6 @@ export const NatalLuz: React.FC = () => {
 
   // Movimentações Financeiras do Natal Luz (Despesas, Receitas Extras, Devoluções)
   const [movimentacoesNatal, setMovimentacoesNatal] = useState<MovimentacaoNatal[]>([]);
-  const [fechamentoNatal, setFechamentoNatal] = useState<FechamentoEvento | null>(null);
-  const [repasseModalMov, setRepasseModalMov] = useState<MovimentacaoNatal | null>(null);
   const [devolucaoPreSelecionada, setDevolucaoPreSelecionada] = useState<any | null>(null);
 
   // Formulário da Nova Comanda
@@ -214,20 +209,18 @@ export const NatalLuz: React.FC = () => {
   // Resumo da Cozinha
   const [resumoCozinha, setResumoCozinha] = useState<any>(null);
 
-  // Carrega comandas, resumo, movimentações financeiras e fechamento da festa
+  // Carrega comandas, resumo e movimentações financeiras da festa
   const carregarDados = async () => {
     setLoading(true);
     try {
-      const [lista, resumo, movs, fech] = await Promise.all([
+      const [lista, resumo, movs] = await Promise.all([
         api.getNatalComandas(),
         api.getNatalResumo(),
-        api.getNatalMovimentacoes(),
-        api.getEventoFechamento(EVENTO_NATAL_LUZ_ID)
+        api.getNatalMovimentacoes()
       ]);
       setComandas(lista || []);
       setResumoCozinha(resumo || null);
       setMovimentacoesNatal(movs || []);
-      setFechamentoNatal(fech || null);
     } catch (e) {
       console.error('Erro ao carregar dados do Natal Luz:', e);
     } finally {
@@ -397,10 +390,6 @@ export const NatalLuz: React.FC = () => {
 
   // Submissão do pedido
   const handleSalvarComanda = async () => {
-    if (fechamentoNatal?.fechado) {
-      alert('O evento Natal Luz já está fechado e integrado ao Saldo Geral. Reabra o evento na aba Balancete & Fechamento para emitir novas comandas.');
-      return;
-    }
     if (!estudante.trim()) {
       alert('Por favor, informe o nome do estudante.');
       return;
@@ -970,13 +959,10 @@ export const NatalLuz: React.FC = () => {
 
     linhas.push('RESUMO CONTABIL NATAL LUZ CEPR');
     linhas.push(['Indicador', 'Valor (R$)'].join(';'));
-    linhas.push([esc('Status do Evento'), esc(fechamentoNatal?.fechado ? `FECHADO (${formatLocalDate(fechamentoNatal.dataFechamento)})` : 'EM ABERTO')].join(';'));
     linhas.push([esc('Receita Comandas Confirmadas (PIX)'), esc(moedaCsv(balanceteNatal.receitaComandasPix))].join(';'));
     linhas.push([esc('Receita Comandas Confirmadas (Dinheiro)'), esc(moedaCsv(balanceteNatal.receitaComandasDinheiro))].join(';'));
     linhas.push([esc('Receitas Extras (PIX)'), esc(moedaCsv(balanceteNatal.receitasExtrasPix))].join(';'));
     linhas.push([esc('Receitas Extras (Dinheiro)'), esc(moedaCsv(balanceteNatal.receitasExtrasDinheiro))].join(';'));
-    linhas.push([esc('Receitas Extras (Maquininha A Transferir)'), esc(moedaCsv(balanceteNatal.receitasExtrasMaquininhaPendente))].join(';'));
-    linhas.push([esc('Receitas Extras (Maquininha Já Transferida)'), esc(moedaCsv(balanceteNatal.receitasExtrasMaquininhaTransferida))].join(';'));
     linhas.push([esc('Receita Bruta Total'), esc(moedaCsv(balanceteNatal.receitaBrutaTotal))].join(';'));
     linhas.push([esc('(-) Devoluções de Tickets (Dinheiro)'), esc(moedaCsv(balanceteNatal.totalDevolucoes))].join(';'));
     linhas.push([esc('(=) Receita Líquida da Festa'), esc(moedaCsv(balanceteNatal.receitaLiquidaTotal))].join(';'));
@@ -984,10 +970,8 @@ export const NatalLuz: React.FC = () => {
     linhas.push([esc('(-) Despesas Pagas (Dinheiro Caixa)'), esc(moedaCsv(balanceteNatal.despesasPagasDinheiro))].join(';'));
     linhas.push([esc('(-) Despesas A Pagar / Pendentes'), esc(moedaCsv(balanceteNatal.totalDespesasPendentes))].join(';'));
     linhas.push([esc('(=) Lucro Líquido da Festa'), esc(moedaCsv(balanceteNatal.lucroLiquidoCompetencia))].join(';'));
-    linhas.push([esc('Saldo na Conta APP (PIX Realizado)'), esc(moedaCsv(balanceteNatal.saldoContaAppPix))].join(';'));
+    linhas.push([esc('Saldo na Conta APP (PIX)'), esc(moedaCsv(balanceteNatal.saldoContaAppPix))].join(';'));
     linhas.push([esc('Saldo no Caixa Físico (Dinheiro)'), esc(moedaCsv(balanceteNatal.saldoCaixaFisicoDinheiro))].join(';'));
-    linhas.push([esc('Maquininha (Outra Conta - A Transferir)'), esc(moedaCsv(balanceteNatal.saldoMaquininhaPendente))].join(';'));
-    linhas.push([esc('Total Realizado nas Contas APP'), esc(moedaCsv(balanceteNatal.saldoEmCaixaRealizado))].join(';'));
     linhas.push('');
 
     linhas.push('DESPESAS, FORNECEDORES E REEMBOLSOS');
@@ -1018,15 +1002,7 @@ export const NatalLuz: React.FC = () => {
           esc(r.descricao),
           esc(r.categoria),
           esc(r.fornecedor || ''),
-          esc(
-            r.formaPagamento === 'dinheiro'
-              ? 'DINHEIRO'
-              : r.formaPagamento === 'maquininha'
-              ? r.repasseStatus === 'transferido'
-                ? 'MAQUININHA (TRANSFERIDA)'
-                : 'MAQUININHA (A TRANSFERIR)'
-              : 'PIX APP'
-          ),
+          esc(r.formaPagamento === 'dinheiro' ? 'DINHEIRO' : 'PIX APP'),
           esc(moedaCsv(r.valor))
         ].join(';'));
       });
@@ -1170,13 +1146,8 @@ export const NatalLuz: React.FC = () => {
                 </button>
               )}
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight flex items-center justify-center sm:justify-start gap-2 flex-wrap">
+            <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight flex items-center justify-center sm:justify-start gap-2">
               <span>✨ NATAL LUZ 🎅</span>
-              {fechamentoNatal?.fechado && (
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-emerald-500 text-slate-950 uppercase tracking-wider">
-                  Evento Fechado & Integrado
-                </span>
-              )}
             </h1>
             <p className="text-xs sm:text-sm text-emerald-200/90 font-medium mt-0.5">
               Ficha de Encomenda & Comanda Digital • Otimizado para Celular
@@ -1260,12 +1231,7 @@ export const NatalLuz: React.FC = () => {
               }`}
             >
               <DollarSign className="w-4 h-4" />
-              <span>Balancete & Fechamento</span>
-              {fechamentoNatal?.fechado && (
-                <span className="ml-1 px-1.5 py-0.2 bg-emerald-950 text-emerald-300 text-[10px] rounded-full font-black border border-emerald-500/40">
-                  FECHADO
-                </span>
-              )}
+              <span>Balancete</span>
             </button>
           </div>
         </div>
@@ -1277,20 +1243,6 @@ export const NatalLuz: React.FC = () => {
         {/* ============================================================== */}
         {activeSubTab === 'nova' && (
           <div className="space-y-5 animate-in fade-in duration-200">
-            {fechamentoNatal?.fechado && (
-              <div className="bg-emerald-950/60 border border-emerald-500/40 rounded-2xl p-4 text-xs text-emerald-200 flex items-center justify-between gap-3">
-                <span>
-                  <strong>Evento Natal Luz fechado e integrado ao Saldo Geral.</strong> Novas comandas não devem ser emitidas enquanto o evento estiver fechado.
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setActiveSubTab('arrecadacao')}
-                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold shrink-0 cursor-pointer"
-                >
-                  Ver Balancete
-                </button>
-              </div>
-            )}
             {/* Bloco 1: Identificação (Família e Aluno) */}
             <div className="bg-slate-800/80 border border-slate-700/80 rounded-2xl p-4 sm:p-5 shadow-lg space-y-4">
               <div className="flex items-center gap-2 border-b border-slate-700/60 pb-3">
@@ -1592,9 +1544,9 @@ export const NatalLuz: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleSalvarComanda}
-                  disabled={loading || totalGeral === 0 || Boolean(fechamentoNatal?.fechado)}
+                  disabled={loading || totalGeral === 0}
                   className={`px-5 py-3.5 rounded-xl font-black text-sm tracking-wide transition flex items-center gap-2 shadow-xl active:scale-95 ${
-                    totalGeral === 0 || loading || fechamentoNatal?.fechado
+                    totalGeral === 0 || loading
                       ? 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700'
                       : 'bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-500 text-white hover:brightness-110 shadow-emerald-950 border border-emerald-400/50 animate-pulse'
                   }`}
@@ -2218,13 +2170,8 @@ export const NatalLuz: React.FC = () => {
             comandas={comandas}
             movimentacoes={movimentacoesNatal}
             balancete={balanceteNatal}
-            fechamento={fechamentoNatal}
             onReload={carregarDados}
             onOpenBalancetePrint={() => setModalBalancete(true)}
-            onConfirmarRepasseMaquininha={(mov) => {
-              setRepasseModalMov(mov);
-              setActiveSubTab('arrecadacao');
-            }}
             devolucaoPreSelecionada={devolucaoPreSelecionada}
             onClearDevolucaoPreSelecionada={() => setDevolucaoPreSelecionada(null)}
           />
@@ -2235,14 +2182,6 @@ export const NatalLuz: React.FC = () => {
         {/* ============================================================== */}
         {activeSubTab === 'arrecadacao' && (
           <div className="space-y-5 animate-in fade-in duration-200">
-            <FechamentoNatalPanel
-              balancete={balanceteNatal}
-              movimentacoes={movimentacoesNatal}
-              fechamento={fechamentoNatal}
-              onReload={carregarDados}
-              repasseModalMov={repasseModalMov}
-              setRepasseModalMov={setRepasseModalMov}
-            />
             {/* Banner de aviso caso existam comandas pendentes fora da soma oficial */}
             {balanceteNatal.comandasPendentes.length > 0 && (
               <div className="bg-amber-950/50 border border-amber-500/40 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-200">
@@ -2380,47 +2319,21 @@ export const NatalLuz: React.FC = () => {
                     Conciliação Financeira: Conta APP (PIX) vs. Caixa Físico (Dinheiro)
                   </h3>
                 </div>
-                <div className="text-xs text-slate-400 text-right">
-                  {balanceteNatal.saldoMaquininhaPendente > 0 ? (
-                    <span>
-                      Realizado hoje:{' '}
-                      <strong className="text-white font-mono">
-                        R$ {balanceteNatal.saldoEmCaixaRealizado.toFixed(2).replace('.', ',')}
-                      </strong>{' '}
-                      + Maquininha:{' '}
-                      <strong className="text-sky-300 font-mono">
-                        R$ {balanceteNatal.saldoMaquininhaPendente.toFixed(2).replace('.', ',')}
-                      </strong>{' '}
-                      = Total:{' '}
-                      <strong className="text-emerald-300 font-mono">
-                        R$ {balanceteNatal.saldoTotalComRepasses.toFixed(2).replace('.', ',')}
-                      </strong>
-                    </span>
-                  ) : (
-                    <span>
-                      Realizado em caixa:{' '}
-                      <strong className="text-white font-mono">
-                        R$ {balanceteNatal.saldoEmCaixaRealizado.toFixed(2).replace('.', ',')}
-                      </strong>
-                    </span>
-                  )}
-                </div>
+                <span className="text-xs text-slate-400">
+                  Realizado em caixa: <strong className="text-white font-mono">R$ {balanceteNatal.saldoEmCaixaRealizado.toFixed(2).replace('.', ',')}</strong>
+                </span>
               </div>
 
-              <div className={`grid grid-cols-1 ${balanceteNatal.saldoMaquininhaPendente > 0 ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-3`}>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div className="bg-slate-900/70 border border-emerald-500/30 rounded-xl p-3.5 space-y-1.5 text-xs">
                   <div className="flex justify-between items-center">
                     <span className="font-black text-emerald-300 uppercase tracking-wider">Conta Bancária APP (PIX)</span>
-                    <span className={`font-mono font-black text-base ${balanceteNatal.saldoContaAppPix >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    <span className="font-mono font-black text-base text-emerald-400">
                       R$ {balanceteNatal.saldoContaAppPix.toFixed(2).replace('.', ',')}
                     </span>
                   </div>
                   <div className="flex justify-between text-slate-400">
-                    <span>
-                      {balanceteNatal.receitasExtrasMaquininhaTransferida > 0
-                        ? '(+) Comandas PIX + Extras PIX + Maq. transferida'
-                        : '(+) Comandas PIX + Extras PIX'}
-                    </span>
+                    <span>(+) Comandas PIX + Extras PIX</span>
                     <span className="font-mono text-slate-200">R$ {balanceteNatal.receitaBrutaPix.toFixed(2).replace('.', ',')}</span>
                   </div>
                   <div className="flex justify-between text-slate-400">
@@ -2451,24 +2364,6 @@ export const NatalLuz: React.FC = () => {
                     </span>
                   </div>
                 </div>
-
-                {balanceteNatal.saldoMaquininhaPendente > 0 && (
-                  <div className="bg-slate-900/70 border border-sky-500/30 rounded-xl p-3.5 space-y-1.5 text-xs">
-                    <div className="flex justify-between items-center">
-                      <span className="font-black text-sky-300 uppercase tracking-wider">Maquininha (A Transferir)</span>
-                      <span className="font-mono font-black text-base text-sky-300">
-                        R$ {balanceteNatal.saldoMaquininhaPendente.toFixed(2).replace('.', ',')}
-                      </span>
-                    </div>
-                    <div className="flex justify-between text-slate-400">
-                      <span>(+) Receitas em Maquininha</span>
-                      <span className="font-mono text-slate-200">R$ {balanceteNatal.saldoMaquininhaPendente.toFixed(2).replace('.', ',')}</span>
-                    </div>
-                    <div className="text-[11px] text-sky-300/80">
-                      Em outra conta; será somado à Conta APP ao confirmar transferência.
-                    </div>
-                  </div>
-                )}
               </div>
             </div>
 
@@ -2933,7 +2828,6 @@ export const NatalLuz: React.FC = () => {
       {modalBalancete && (
         <BalancetePrintModal
           balancete={balanceteNatal}
-          fechamento={fechamentoNatal}
           onClose={() => setModalBalancete(false)}
         />
       )}
